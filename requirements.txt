@@ -1,0 +1,20 @@
+# Core analysis (CPU)
+numpy>=1.26
+pandas>=2.1
+scipy>=1.11
+pyarrow>=14
+opencv-python-headless>=4.9
+tqdm>=4.66
+
+# Dashboard
+streamlit>=1.40
+plotly>=5.20
+
+# Detection and tracking (GPU recommended; used by `extract`)
+ultralytics>=8.3
+supervision>=0.25
+gdown>=5.2
+sports @ git+https://github.com/roboflow/sports.git
+
+# Dev
+pytest>=8

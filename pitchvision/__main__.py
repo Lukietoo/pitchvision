@@ -1,0 +1,79 @@
+"""CLI: python -m pitchvision <command> ...
+
+  extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
+  analyze  RUN                                                 (CPU)
+  render   RUN [--out showcase.mp4] [--start F --end F]        (CPU)
+  synthetic RUN [--seconds 60]                                 fake data, no GPU
+  all      VIDEO --out RUN                                     extract + analyze + render
+"""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="pitchvision")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    e = sub.add_parser("extract")
+    e.add_argument("video")
+    e.add_argument("--out", required=True)
+    e.add_argument("--models", default="models")
+    e.add_argument("--device", default="cuda")
+    e.add_argument("--max-frames", type=int)
+
+    a = sub.add_parser("analyze")
+    a.add_argument("run")
+    a.add_argument("--window", type=float, default=30.0)
+    a.add_argument("--min-players", type=int, default=8)
+
+    r = sub.add_parser("render")
+    r.add_argument("run")
+    r.add_argument("--out")
+    r.add_argument("--start", type=int, default=0)
+    r.add_argument("--end", type=int)
+    r.add_argument("--teams", nargs=2, default=["Blue", "Pink"])
+
+    s = sub.add_parser("synthetic")
+    s.add_argument("run")
+    s.add_argument("--seconds", type=float, default=60)
+
+    al = sub.add_parser("all")
+    al.add_argument("video")
+    al.add_argument("--out", required=True)
+    al.add_argument("--models", default="models")
+    al.add_argument("--device", default="cuda")
+    al.add_argument("--max-frames", type=int)
+
+    args = ap.parse_args(argv)
+
+    if args.cmd in ("extract", "all"):
+        from .extract import extract
+        extract(args.video, args.out, args.models, args.device, max_frames=args.max_frames)
+        if args.cmd == "extract":
+            return
+    if args.cmd == "synthetic":
+        from .synthetic import generate
+        generate(args.run, seconds=args.seconds)
+        print(f"wrote {args.run}; next: python -m pitchvision analyze {args.run}")
+        return
+
+    run = args.out if args.cmd == "all" else args.run
+    if args.cmd in ("analyze", "all"):
+        from .analyze import analyze
+        kw = {} if args.cmd == "all" else {"window_s": args.window, "min_players": args.min_players}
+        print(json.dumps(analyze(run, **kw), indent=2))
+        if args.cmd == "analyze":
+            return
+    from .render import Showcase
+    out = getattr(args, "out", None) if args.cmd == "render" else None
+    out = Path(out) if out else Path(run) / "showcase.mp4"
+    teams = getattr(args, "teams", ["Blue", "Pink"])
+    Showcase(run, team_names=tuple(teams)).render(out, getattr(args, "start", 0), getattr(args, "end", None))
+    print(f"wrote {out}")
+
+
+if __name__ == "__main__":
+    main()

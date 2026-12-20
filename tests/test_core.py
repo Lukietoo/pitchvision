@@ -1,0 +1,89 @@
+import json
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from pitchvision import analyze, formations, pitch_control, stats, synthetic, tracks
+from pitchvision.formations import TEMPLATES
+
+
+@pytest.mark.parametrize("name", list(TEMPLATES))
+def test_template_matches_itself_with_noise(name):
+    rng = np.random.default_rng(0)
+    pts = TEMPLATES[name] + rng.normal(0, 0.01, TEMPLATES[name].shape)
+    assert formations.match(pts)["label"] == name
+
+
+def test_match_on_visible_subset():
+    pts = TEMPLATES["4-3-3"][[0, 1, 2, 3, 4, 5, 6, 8]]  # 8 of 10 visible
+    assert formations.match(pts)["label"] in {"4-3-3", "4-5-1", "4-1-4-1"}
+
+
+def test_team_frame_flip():
+    xy = np.array([[0.0, 0.0], [120.0, 70.0]])
+    assert np.allclose(formations.to_team_frame(xy, -1), [[1, 1], [0, 0]])
+
+
+def test_pitch_control_symmetry_and_range():
+    pc = pitch_control.control([[30, 35]], [[0, 0]], [[90, 35]], [[0, 0]])
+    assert pc.min() >= 0 and pc.max() <= 1
+    gx, _ = pitch_control.grid()
+    assert pc[gx < 50].mean() > 0.9 and pc[gx > 70].mean() < 0.1
+
+
+def test_distance_and_speed():
+    fps = 25
+    n = 100  # 4 s running at 5 m/s along x
+    df = pd.DataFrame({"frame": range(n), "t": np.arange(n) / fps, "track_id": 1, "role": "player",
+                       "team": 0, "x": 10 + np.arange(n) * 5 / fps, "y": 30.0})
+    s = stats.player_summary(df, fps).iloc[0]
+    assert s.distance_m == pytest.approx(5 * (n - 1) / fps, rel=1e-6)
+    assert s.top_speed_kmh == pytest.approx(18.0, rel=1e-3)
+
+
+def test_ball_interpolation_fills_short_gaps_only():
+    ball = pd.DataFrame({"frame": [0, 5, 40], "t": 0.0, "track_id": -1, "role": "ball", "team": -1,
+                         "x": [0.0, 5.0, 40.0], "y": 0.0})
+    out = tracks.interpolate_ball(ball, 25, max_gap=10)
+    assert set(range(0, 6)) <= set(out["frame"])
+    assert 20 not in set(out["frame"])
+    assert out.set_index("frame").loc[3, "x"] == pytest.approx(3.0)
+
+
+def test_end_to_end_synthetic(tmp_path):
+    run = synthetic.generate(tmp_path / "run", seconds=40)
+    summary = analyze.analyze(run)
+    assert summary["formations"] == {"0": "4-4-2", "1": "4-3-3"}
+    assert summary["passes"]["0"] + summary["passes"]["1"] > 5
+    assert 99 < sum(summary["possession_pct"].values()) < 101
+    assert json.loads((run / "summary.json").read_text())["fps"] == 25
+
+
+def test_render_one_frame(tmp_path):
+    from pitchvision.render import Showcase, H, W
+    run = synthetic.generate(tmp_path / "run", seconds=10)
+    analyze.analyze(run, window_s=10)
+    img = Showcase(run).frame(100, None)
+    assert img.shape == (H, W, 3)
+
+
+def test_homography_recovers_known_camera():
+    pytest.importorskip("sports")
+    import cv2
+    from pitchvision.extract import _pitch_vertices_m, fit_homography, project
+    V = _pitch_vertices_m()
+    cam = np.array([[8, 2, 100], [0.5, 6, 50], [0.001, 0.002, 1]], float)
+    img = cv2.perspectiveTransform(V.reshape(-1, 1, 2), cam).reshape(-1, 2)
+    conf = np.ones(len(V))
+    conf[:20] = 0.1  # low-confidence keypoints are ignored
+    H = fit_homography(img, conf)
+    assert np.abs(project(H, img) - V).max() < 1e-3
+
+
+def test_homography_needs_four_points():
+    pytest.importorskip("sports")
+    from pitchvision.extract import fit_homography
+    xy = np.zeros((32, 2))
+    xy[:3] = [[10, 10], [200, 20], [50, 300]]
+    assert fit_homography(xy, np.ones(32)) is None

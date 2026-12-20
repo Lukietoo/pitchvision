@@ -1,0 +1,47 @@
+"""Shared constants: class ids, pitch geometry, colors."""
+from __future__ import annotations
+
+# Class ids of the roboflow/sports player detection model.
+BALL_CLASS_ID = 0
+GOALKEEPER_CLASS_ID = 1
+PLAYER_CLASS_ID = 2
+REFEREE_CLASS_ID = 3
+
+ROLE_NAMES = {
+    BALL_CLASS_ID: "ball",
+    GOALKEEPER_CLASS_ID: "goalkeeper",
+    PLAYER_CLASS_ID: "player",
+    REFEREE_CLASS_ID: "referee",
+}
+
+# Pitch size in metres. Matches sports.configs.soccer.SoccerPitchConfiguration
+# (12000 x 7000 cm), so homography targets line up with the keypoint model.
+PITCH_LENGTH = 120.0
+PITCH_WIDTH = 70.0
+
+# Team colors as BGR for OpenCV, plus hex for the web app.
+TEAM_HEX = {0: "#00BFFF", 1: "#FF1493"}
+REFEREE_HEX = "#FFD700"
+BALL_HEX = "#FFFFFF"
+
+
+def hex_to_bgr(h: str) -> tuple[int, int, int]:
+    h = h.lstrip("#")
+    r, g, b = (int(h[i : i + 2], 16) for i in (0, 2, 4))
+    return (b, g, r)
+
+
+TEAM_BGR = {k: hex_to_bgr(v) for k, v in TEAM_HEX.items()}
+REFEREE_BGR = hex_to_bgr(REFEREE_HEX)
+BALL_BGR = hex_to_bgr(BALL_HEX)
+
+# Tracks table columns written by extract.py and read by everything else.
+TRACK_COLUMNS = [
+    "frame",     # int, frame index
+    "t",         # float, seconds
+    "track_id",  # int, tracker id (-1 for the ball)
+    "role",      # str: player | goalkeeper | referee | ball
+    "team",      # int: 0 or 1, -1 for referee and ball
+    "x",         # float, metres along the pitch length (0..120)
+    "y",         # float, metres across the pitch width (0..70)
+]
