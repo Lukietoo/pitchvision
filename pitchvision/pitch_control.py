@@ -35,6 +35,10 @@ def control(pos0, vel0, pos1, vel1, nx=48, ny=28) -> np.ndarray:
     gx, gy = grid(nx, ny)
     t0 = arrival_times(np.asarray(pos0, float), np.asarray(vel0, float), gx, gy).min(axis=0)
     t1 = arrival_times(np.asarray(pos1, float), np.asarray(vel1, float), gx, gy).min(axis=0)
+    # A team with nobody visible has infinite arrival times; cap them so a
+    # frame with one empty team reads as "the other team controls it" and
+    # inf - inf never produces NaN.
+    t0, t1 = np.minimum(t0, 60.0), np.minimum(t1, 60.0)
     k = np.pi / (np.sqrt(3) * SIGMA)
     z = np.clip(k * (t1 - t0), -50, 50)
     return 1 / (1 + np.exp(-z))

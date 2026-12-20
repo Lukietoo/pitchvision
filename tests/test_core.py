@@ -115,3 +115,10 @@ def test_roles_align_with_input_points_even_with_extras():
     lines = formations.assign(TEMPLATES["4-4-2"][perm], "4-4-2")
     assert lines == [formations.LINES["4-4-2"][i] for i in perm]
     assert len(formations.trim(pts)) == 10
+
+
+def test_pitch_control_with_an_empty_team():
+    pc = pitch_control.control([[30, 35]], [[0, 0]], np.zeros((0, 2)), np.zeros((0, 2)))
+    assert np.isfinite(pc).all() and pc.min() > 0.99
+    both_empty = pitch_control.control(np.zeros((0, 2)), np.zeros((0, 2)), np.zeros((0, 2)), np.zeros((0, 2)))
+    assert np.allclose(both_empty, 0.5)
