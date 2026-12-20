@@ -34,7 +34,7 @@ def main(argv=None):
     r.add_argument("--out")
     r.add_argument("--start", type=int, default=0)
     r.add_argument("--end", type=int)
-    r.add_argument("--teams", nargs=2, default=["Blue", "Pink"])
+    r.add_argument("--teams", nargs=2, default=["Team A", "Team B"])
     r.add_argument("--style", choices=["overlay", "dashboard"], default="overlay")
 
     s = sub.add_parser("synthetic")
@@ -72,7 +72,7 @@ def main(argv=None):
     from .render import Showcase
     out = getattr(args, "out", None) if args.cmd == "render" else None
     out = Path(out) if out else Path(run) / "showcase.mp4"
-    teams = getattr(args, "teams", ["Blue", "Pink"])
+    teams = getattr(args, "teams", ["Team A", "Team B"])
     Showcase(run, team_names=tuple(teams)).render(out, getattr(args, "start", 0), getattr(args, "end", None),
                                                   style=args.style)
     print(f"wrote {out}")

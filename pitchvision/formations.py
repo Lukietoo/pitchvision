@@ -63,6 +63,23 @@ def normalise(pts: np.ndarray) -> np.ndarray:
 _NORM_T = {k: normalise(v) for k, v in TEMPLATES.items()}
 
 
+def _per_point(n: int, rc, values: list[str]) -> list[str]:
+    """Map Hungarian (row, col) pairs back to one value per input point;
+    points left unmatched (more than 10 given) get '?'."""
+    out = ["?"] * n
+    for i, j in zip(*rc):
+        out[int(i)] = values[int(j)]
+    return out
+
+
+def trim(points: np.ndarray, k: int = 10) -> np.ndarray:
+    """Keep the k points nearest the median (drops stray mislabelled players)."""
+    if len(points) <= k:
+        return points
+    d = np.linalg.norm(points - np.median(points, axis=0), axis=1)
+    return points[np.argsort(d)[:k]]
+
+
 def match(points: np.ndarray) -> dict:
     """Match (n, 2) points in (depth, width) space to the best template.
 
@@ -74,17 +91,17 @@ def match(points: np.ndarray) -> dict:
     for name, tpl in _NORM_T.items():
         d = np.linalg.norm(obs[:, None, :] - tpl[None, :, :], axis=2)
         r, c = linear_sum_assignment(d)
-        results.append((d[r, c].mean(), name, c))
+        results.append((d[r, c].mean(), name, (r, c)))
     results.sort(key=lambda x: x[0])
-    best_cost, best, cols = results[0]
+    best_cost, best, _ = results[0]
     second = results[1][0] if len(results) > 1 else best_cost * 2
     conf = float(np.clip(1 - best_cost / max(second, 1e-6), 0, 1))  # 0 = tie with runner-up
     return {
         "label": best,
         "cost": float(best_cost),
         "confidence": conf,
-        "roles": [ROLES[best][j] for j in cols],
-        "lines": [LINES[best][j] for j in cols],
+        "roles": _per_point(len(obs), results[0][2], ROLES[best]),
+        "lines": _per_point(len(obs), results[0][2], LINES[best]),
         "ranking": [(n, float(c)) for c, n, _ in results],
     }
 
@@ -105,8 +122,7 @@ def assign(points: np.ndarray, label: str) -> list[str]:
     """Unit (D/M/F) for each point when matched to one named template."""
     obs = normalise(points)
     d = np.linalg.norm(obs[:, None, :] - _NORM_T[label][None, :, :], axis=2)
-    _, cols = linear_sum_assignment(d)
-    return [LINES[label][j] for j in cols]
+    return _per_point(len(obs), linear_sum_assignment(d), LINES[label])
 
 
 def frame_labels(df: pd.DataFrame, directions: dict[int, int], fps: float,
@@ -122,10 +138,9 @@ def frame_labels(df: pd.DataFrame, directions: dict[int, int], fps: float,
     for (frame, team), g in p.groupby(["frame", "team"]):
         if len(g) < min_players:
             continue
-        g = g.head(10)
-        pts = to_team_frame(g[["x", "y"]].to_numpy(), directions.get(int(team), 1))
+        pts = trim(to_team_frame(g[["x", "y"]].to_numpy(), directions.get(int(team), 1)))
         m = match(pts)
-        rows.append((int(frame), int(team), m["label"], m["confidence"], len(g)))
+        rows.append((int(frame), int(team), m["label"], m["confidence"], len(pts)))
     return pd.DataFrame(rows, columns=["frame", "team", "label", "confidence", "n_players"])
 
 

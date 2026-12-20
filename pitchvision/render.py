@@ -161,10 +161,60 @@ def bar(img, x, y, w, h, frac):
     cv2.rectangle(img, (x + split, y), (x + w, y + h), C.TEAM_BGR[1], -1)
 
 
+# ---------- team colours from the video ----------
+
+def jersey_colors(video: Path, boxes: pd.DataFrame, n_frames: int = 40) -> dict[int, tuple[int, int, int]]:
+    """Median shirt colour per team, sampled from torso patches in the video.
+
+    Team ids from clustering are arbitrary, so drawing team 0 in blue can
+    clash with a red kit. This reads the real kit colours instead.
+    """
+    people = boxes[boxes["role"] == "player"]
+    frames = sorted(people["frame"].unique())
+    if not frames:
+        return {}
+    pick = set(frames[:: max(1, len(frames) // n_frames)])
+    cap = cv2.VideoCapture(str(video))
+    samples: dict[int, list] = {0: [], 1: []}
+    fi = 0
+    while pick:
+        ok, img = cap.read()
+        if not ok:
+            break
+        if fi in pick:
+            pick.discard(fi)
+            for r in people[people["frame"] == fi].itertuples():
+                if r.team not in samples:
+                    continue
+                x1, y1, x2, y2 = r.bx1, r.by1, r.bx2, r.by2
+                w, h = x2 - x1, y2 - y1
+                patch = img[int(y1 + .2 * h):int(y1 + .5 * h), int(x1 + .3 * w):int(x1 + .7 * w)]
+                if patch.size:
+                    samples[int(r.team)].append(np.median(patch.reshape(-1, 3), axis=0))
+        fi += 1
+    cap.release()
+    out = {}
+    for team, ss in samples.items():
+        if not ss:
+            continue
+        bgr = np.median(np.array(ss), axis=0).astype(np.uint8)
+        hsv = cv2.cvtColor(bgr.reshape(1, 1, 3), cv2.COLOR_BGR2HSV)[0, 0].astype(int)
+        # Broadcast footage is dull: push saturation and brightness so the
+        # overlay pops, without changing the hue.
+        hsv[1] = min(255, int(hsv[1] * 1.6)) if hsv[1] > 40 else hsv[1]
+        hsv[2] = max(210, hsv[2])
+        vivid = cv2.cvtColor(np.uint8(hsv).reshape(1, 1, 3), cv2.COLOR_HSV2BGR)[0, 0]
+        out[team] = tuple(int(v) for v in vivid)
+    if len(out) == 2 and np.linalg.norm(np.subtract(out[0], out[1])) < 60:
+        return {}  # kits too similar to tell apart: keep the default palette
+    return out
+
+
 # ---------- showcase ----------
 
 class Showcase:
-    def __init__(self, run_dir: str | Path, team_names=("Blue", "Pink"), title="PITCHVISION"):
+    def __init__(self, run_dir: str | Path, team_names=("Team A", "Team B"), title="PITCHVISION",
+                 kit_colors: bool = True):
         self.run = Path(run_dir)
         self.meta = json.loads((self.run / "meta.json").read_text())
         self.summary = json.loads((self.run / "summary.json").read_text())
@@ -175,6 +225,10 @@ class Showcase:
         self.forms = pd.read_parquet(self.run / "formations.parquet")
         bpath = self.run / "boxes.parquet"
         self.boxes = pd.read_parquet(bpath) if bpath.exists() else None
+        src = self._video_path()
+        if kit_colors and src is not None and self.boxes is not None and len(self.boxes):
+            # Module-wide on purpose: every drawing helper reads C.TEAM_BGR.
+            C.TEAM_BGR.update(jersey_colors(src, self.boxes))
         self.directions = {int(k): v for k, v in self.summary.get("attack_direction", {"0": 1, "1": -1}).items()}
         self.names = team_names
         self.title = title

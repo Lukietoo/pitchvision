@@ -62,7 +62,7 @@ if not runs:
     st.stop()
 
 run = st.sidebar.selectbox("Run", runs)
-names = (st.sidebar.text_input("Team 0", "Blue"), st.sidebar.text_input("Team 1", "Pink"))
+names = (st.sidebar.text_input("Team 0", "Team A"), st.sidebar.text_input("Team 1", "Team B"))
 d = load(run)
 fps, S = d["meta"]["fps"], d["summary"]
 if d["meta"].get("synthetic"):

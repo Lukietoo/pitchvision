@@ -104,3 +104,14 @@ def test_homography_needs_four_points():
     xy = np.zeros((32, 2))
     xy[:3] = [[10, 10], [200, 20], [50, 300]]
     assert fit_homography(xy, np.ones(32)) is None
+
+
+def test_roles_align_with_input_points_even_with_extras():
+    pts = np.vstack([TEMPLATES["4-4-2"], [[0.5, 0.5]]])  # 11 points
+    m = formations.match(pts)
+    assert len(m["lines"]) == 11 and m["lines"].count("?") == 1
+    rng = np.random.default_rng(1)
+    perm = rng.permutation(10)
+    lines = formations.assign(TEMPLATES["4-4-2"][perm], "4-4-2")
+    assert lines == [formations.LINES["4-4-2"][i] for i in perm]
+    assert len(formations.trim(pts)) == 10

@@ -4,7 +4,7 @@ Turn a soccer broadcast clip into a tactical breakdown: every player tracked and
 
 ![Showcase render](docs/demo_synthetic.gif)
 
-*The GIF above was rendered from the built-in synthetic match (`python -m pitchvision synthetic`), so the renderer could be built without a GPU. Real broadcast runs drop the annotated video into the top-left panel.*
+*This GIF is the built-in synthetic match (`python -m pitchvision synthetic`), which fakes a broadcast camera so the renderer can be tested without a GPU. Real runs draw the same overlays on the real broadcast.*
 
 ## What it does
 
@@ -15,9 +15,10 @@ Turn a soccer broadcast clip into a tactical breakdown: every player tracked and
 | Pitch coordinates in metres | 32 pitch keypoints per frame, RANSAC homography, bottom-center of each box projected onto a 120 x 70 m pitch |
 | Distance, top speed, heatmaps | Smoothed tracks; speeds over 36 km/h are treated as tracker jumps |
 | Possession, passes, turnovers | Ball owner = nearest player within 2 m, held for at least 3 frames; owner changes inside a team are passes |
-| Formations | Every 30 s, split into in and out of possession: average positions, normalised shape, Hungarian matching against 8 templates (4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1, 3-5-2, 3-4-3, 5-3-2, 4-5-1) |
+| Formations | Every 0.2 s, the visible outfielders' shape is normalised and matched with the Hungarian algorithm against 8 templates (4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1, 3-5-2, 3-4-3, 5-3-2, 4-5-1); each 10 s window takes the most common label, split into in and out of possession |
 | Pitch control | Time-to-intercept model (reaction time + max speed, after Spearman 2018), logistic in the arrival-time gap |
-| Showcase video | 1920 x 1080: broadcast, minimap with formation lines and pitch control, live stats and event feed |
+| Showcase video, `overlay` style (default) | The broadcast at native size with team ellipses, track ids, live speed (km/h) and distance (m) under each player, a marker on the ball and on the player who has it, a team ball control box, formation tags and a radar with formation lines and pitch control |
+| Showcase video, `dashboard` style | 1920 x 1080: overlaid broadcast, full minimap, live stats panel, formations and event feed (`--style dashboard`) |
 | Dashboard | Streamlit: video, pitch control scrubber, formation tables, player heatmaps, events |
 
 ## Quick start
@@ -58,17 +59,17 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 
 | Module | Role |
 | --- | --- |
-| `pitchvision/extract.py` | Video to raw tracks + annotated video (GPU) |
+| `pitchvision/extract.py` | Video to raw tracks with image boxes and pitch positions (GPU) |
 | `pitchvision/tracks.py` | Team vote, smoothing, ball gap interpolation |
 | `pitchvision/stats.py` | Distance, speed, heatmaps, possession, passes, team shape |
 | `pitchvision/formations.py` | Template matching, roles, shape transitions |
 | `pitchvision/pitch_control.py` | Vectorised pitch control on a 48 x 28 grid |
-| `pitchvision/render.py` | Showcase video |
+| `pitchvision/render.py` | Showcase video, overlay and dashboard styles |
 | `app/streamlit_app.py` | Dashboard |
 
 ## Limitations
 
-- Broadcast cameras rarely show all 20 outfield players. Formations are only labelled when at least 8 of a team's outfielders are visible for most of a window.
+- Broadcast cameras rarely show all 20 outfield players. A frame only counts toward a team's formation when at least 8 of its outfielders are visible, so tight camera shots give no label.
 - Track IDs are tracker IDs, not jersey numbers, and they can swap when players cross.
 - Attack direction is inferred per clip (the deeper team defends the left goal), so a clip that spans half time will be wrong.
 - Pitch control ignores player velocity limits beyond a simple max speed and treats every player the same.
