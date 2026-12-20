@@ -15,14 +15,18 @@ import pandas as pd
 from . import formations, stats, tracks
 
 
-def analyze(run_dir: str | Path, window_s: float = 30.0, min_players: int = 8) -> dict:
+def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -> dict:
     run = Path(run_dir)
     meta = json.loads((run / "meta.json").read_text())
     fps = float(meta["fps"])
 
     raw = pd.read_parquet(run / "tracks_raw.parquet")
     df = tracks.clean(raw, fps)
+    if df.empty:
+        raise RuntimeError("No detections had a pitch position. Check that the clip is a wide "
+                           "broadcast view with field lines visible (meta.json: frames_with_homography).")
     df.to_parquet(run / "tracks.parquet", index=False)
+    tracks.boxes(raw).to_parquet(run / "boxes.parquet", index=False)
 
     own = stats.ball_owner(df)
     own.to_parquet(run / "possession.parquet", index=False)
@@ -45,11 +49,7 @@ def analyze(run_dir: str | Path, window_s: float = 30.0, min_players: int = 8) -
         "possession_pct": {str(k): round(v, 1) for k, v in poss.items()},
         "passes": {str(t): int(((events["type"] == "pass") & (events["team"] == t)).sum()) for t in (0, 1)},
         "turnovers": int((events["type"] == "turnover").sum()),
-        "formations": {
-            str(t): (forms[(forms["team"] == t) & (forms["phase"] == "all")]["label"].mode().iloc[0]
-                     if not forms[(forms["team"] == t) & (forms["phase"] == "all")].empty else None)
-            for t in (0, 1)
-        },
+        "formations": {str(t): formations.overall(forms, t) for t in (0, 1)},
         "top_distance": players.head(3)[["track_id", "team", "distance_m"]].round(1).to_dict("records")
         if not players.empty else [],
     }

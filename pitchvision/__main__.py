@@ -2,7 +2,7 @@
 
   extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
   analyze  RUN                                                 (CPU)
-  render   RUN [--out showcase.mp4] [--start F --end F]        (CPU)
+  render   RUN [--out showcase.mp4] [--style overlay|dashboard] (CPU)
   synthetic RUN [--seconds 60]                                 fake data, no GPU
   all      VIDEO --out RUN                                     extract + analyze + render
 """
@@ -26,7 +26,7 @@ def main(argv=None):
 
     a = sub.add_parser("analyze")
     a.add_argument("run")
-    a.add_argument("--window", type=float, default=30.0)
+    a.add_argument("--window", type=float, default=10.0)
     a.add_argument("--min-players", type=int, default=8)
 
     r = sub.add_parser("render")
@@ -35,6 +35,7 @@ def main(argv=None):
     r.add_argument("--start", type=int, default=0)
     r.add_argument("--end", type=int)
     r.add_argument("--teams", nargs=2, default=["Blue", "Pink"])
+    r.add_argument("--style", choices=["overlay", "dashboard"], default="overlay")
 
     s = sub.add_parser("synthetic")
     s.add_argument("run")
@@ -46,6 +47,7 @@ def main(argv=None):
     al.add_argument("--models", default="models")
     al.add_argument("--device", default="cuda")
     al.add_argument("--max-frames", type=int)
+    al.add_argument("--style", choices=["overlay", "dashboard"], default="overlay")
 
     args = ap.parse_args(argv)
 
@@ -71,7 +73,8 @@ def main(argv=None):
     out = getattr(args, "out", None) if args.cmd == "render" else None
     out = Path(out) if out else Path(run) / "showcase.mp4"
     teams = getattr(args, "teams", ["Blue", "Pink"])
-    Showcase(run, team_names=tuple(teams)).render(out, getattr(args, "start", 0), getattr(args, "end", None))
+    Showcase(run, team_names=tuple(teams)).render(out, getattr(args, "start", 0), getattr(args, "end", None),
+                                                  style=args.style)
     print(f"wrote {out}")
 
 

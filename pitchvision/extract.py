@@ -3,9 +3,12 @@
 Runs the pretrained roboflow/sports models (players, ball, pitch keypoints),
 ByteTrack, SigLIP team clustering and a per-frame homography, then writes:
 
-  <out>/tracks_raw.parquet   one row per detection per frame, in pitch metres
-  <out>/annotated.mp4        broadcast frames with team ellipses, ids and ball
-  <out>/meta.json            fps, frame count, resolution
+  <out>/tracks_raw.parquet   one row per detection per frame: image box and
+                             pitch metres (NaN when the frame has no homography)
+  <out>/meta.json            source video path, fps, frame count, resolution
+
+Overlays are drawn later by render.py from the source video, so the GPU
+pass never has to be rerun to change the look.
 
 Needs a GPU for reasonable speed (use notebooks/colab_pipeline.ipynb).
 """
@@ -69,7 +72,7 @@ def _resolve_goalkeepers(players_xy, players_team, gk_xy) -> np.ndarray:
 
 def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "models",
             device: str = "cuda", fit_stride: int = 30, max_frames: int | None = None,
-            write_video: bool = True, hold_homography: int = 15) -> Path:
+            hold_homography: int = 15) -> Path:
     import cv2
     import supervision as sv
     from sports.common.ball import BallTracker
@@ -109,24 +112,12 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
 
     slicer = sv.InferenceSlicer(callback=ball_callback, overlap_filter=sv.OverlapFilter.NONE,
                                 slice_wh=(640, 640))
-    tracker = sv.ByteTrack(minimum_consecutive_frames=3)
+    tracker = sv.ByteTrack(minimum_consecutive_frames=3, frame_rate=int(round(fps)))
     ball_tracker = BallTracker(buffer_size=20)
-
-    palette = sv.ColorPalette.from_hex([C.TEAM_HEX[0], C.TEAM_HEX[1], C.REFEREE_HEX])
-    ellipse = sv.EllipseAnnotator(color=palette, thickness=2)
-    label = sv.LabelAnnotator(color=palette, text_color=sv.Color.from_hex("#000000"),
-                              text_position=sv.Position.BOTTOM_CENTER, text_scale=0.45,
-                              text_padding=4)
-    triangle = sv.TriangleAnnotator(color=sv.Color.from_hex(C.BALL_HEX), base=18, height=15,
-                                    outline_thickness=1)
-
-    writer = None
-    if write_video:
-        writer = cv2.VideoWriter(str(out_dir / "annotated.mp4"), cv2.VideoWriter_fourcc(*"mp4v"),
-                                 fps, (info.width, info.height))
 
     rows = []
     H, H_age = None, 10**9
+    n_with_h = 0
     gen = sv.get_video_frames_generator(str(video), end=n_total)
     for fi, frame in enumerate(tqdm(gen, total=n_total, desc="tracking")):
         # Homography from pitch keypoints; hold the last good one briefly.
@@ -140,6 +131,7 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
         else:
             H_age += 1
         H_ok = H is not None and H_age <= hold_homography
+        n_with_h += int(H_ok)
 
         people = detect_people(frame)
         people = people[people.class_id != C.BALL_CLASS_ID]
@@ -148,7 +140,8 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
         players = people[people.class_id == C.PLAYER_CLASS_ID]
         pcrops = [sv.crop_image(frame, xyxy) for xyxy in players.xyxy]
         valid = np.array([c.size > 0 for c in pcrops], dtype=bool)
-        players = players[valid] if len(players) else players
+        if len(players):
+            players = players[valid]
         pcrops = [c for c in pcrops if c.size > 0]
         p_team = teams.predict(pcrops).astype(int) if pcrops else np.zeros(0, int)
 
@@ -160,40 +153,30 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
 
         ball = ball_tracker.update(slicer(frame).with_nms(threshold=0.1))
 
-        if H_ok:
-            groups = [
-                (players, p_team, "player"),
-                (gks, g_team, "goalkeeper"),
-                (refs, np.full(len(refs), -1), "referee"),
-            ]
-            for det, team, role in groups:
-                if len(det) == 0:
-                    continue
-                xy = project(H, det.get_anchors_coordinates(sv.Position.BOTTOM_CENTER))
-                for tid, tm, (x, y) in zip(det.tracker_id, team, xy):
-                    rows.append((fi, fi / fps, int(tid), role, int(tm), float(x), float(y)))
-            if len(ball):
-                bxy = project(H, ball.get_anchors_coordinates(sv.Position.BOTTOM_CENTER))[0]
-                rows.append((fi, fi / fps, -1, "ball", -1, float(bxy[0]), float(bxy[1])))
+        # Every detection gets a row with its image box; pitch x, y are NaN
+        # when this frame has no usable homography (the overlay still draws it).
+        groups = [
+            (players, p_team, "player"),
+            (gks, g_team, "goalkeeper"),
+            (refs, np.full(len(refs), -1), "referee"),
+        ]
+        for det, team, role in groups:
+            if len(det) == 0:
+                continue
+            anchors = det.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
+            xy = project(H, anchors) if H_ok else np.full((len(det), 2), np.nan)
+            for tid, tm, (x, y), box in zip(det.tracker_id, team, xy, det.xyxy):
+                rows.append((fi, fi / fps, int(tid), role, int(tm), float(x), float(y), *map(float, box)))
+        if len(ball):
+            anchors = ball.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
+            bxy = project(H, anchors)[0] if H_ok else (np.nan, np.nan)
+            rows.append((fi, fi / fps, -1, "ball", -1, float(bxy[0]), float(bxy[1]),
+                         *map(float, ball.xyxy[0])))
 
-        if writer is not None:
-            merged = sv.Detections.merge([players, gks, refs])
-            lookup = np.array(p_team.tolist() + [max(t, 0) for t in g_team] + [2] * len(refs), dtype=int)
-            ann = frame.copy()
-            if len(merged):
-                ann = ellipse.annotate(ann, merged, custom_color_lookup=lookup)
-                ann = label.annotate(ann, merged, labels=[str(t) for t in merged.tracker_id],
-                                     custom_color_lookup=lookup)
-            if len(ball):
-                ann = triangle.annotate(ann, ball)
-            writer.write(ann)
-
-    if writer is not None:
-        writer.release()
-
-    df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS)
+    df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS + C.BOX_COLUMNS)
     df.to_parquet(out_dir / "tracks_raw.parquet", index=False)
-    meta = {"source": video.name, "fps": fps, "n_frames": n_total,
-            "width": info.width, "height": info.height}
+    meta = {"source": video.name, "video": str(video.resolve()), "fps": fps, "n_frames": n_total,
+            "width": info.width, "height": info.height,
+            "frames_with_homography": n_with_h}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return out_dir

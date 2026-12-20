@@ -74,6 +74,16 @@ def clean(raw: pd.DataFrame, fps: float, smooth_window: int = 7,
     return out[C.TRACK_COLUMNS]
 
 
+def boxes(raw: pd.DataFrame) -> pd.DataFrame:
+    """Image-space boxes per detection with the voted team, for overlays."""
+    if not set(C.BOX_COLUMNS) <= set(raw.columns):
+        return pd.DataFrame(columns=["frame", "track_id", "role", "team"] + C.BOX_COLUMNS)
+    b = raw[["frame", "track_id", "role", "team"] + C.BOX_COLUMNS].copy()
+    people = b[b["role"] != "ball"]
+    b.loc[people.index, "team"] = majority_team(people)["team"]
+    return b.reset_index(drop=True)
+
+
 def attack_direction(df: pd.DataFrame) -> dict[int, int]:
     """+1 if the team attacks toward x=120, -1 toward x=0.
 

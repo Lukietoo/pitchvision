@@ -12,7 +12,7 @@ plotly>=5.20
 
 # Detection and tracking (GPU recommended; used by `extract`)
 ultralytics>=8.3
-supervision>=0.25
+supervision==0.26.1  # 0.27+ removed sv.ByteTrack
 gdown>=5.2
 sports @ git+https://github.com/roboflow/sports.git
 

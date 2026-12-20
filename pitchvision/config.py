@@ -45,3 +45,7 @@ TRACK_COLUMNS = [
     "x",         # float, metres along the pitch length (0..120)
     "y",         # float, metres across the pitch width (0..70)
 ]
+
+# Image-space box per detection (pixels in the source video), kept so the
+# renderer can draw broadcast overlays without rerunning detection.
+BOX_COLUMNS = ["bx1", "by1", "bx2", "by2"]

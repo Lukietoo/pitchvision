@@ -1,10 +1,10 @@
 """Formation detection by template matching.
 
-For each team and time window, average every outfield player's position,
-normalise the shape (attack left-to-right, centred, unit spread per axis),
-then match it to each template with the Hungarian algorithm. Lowest total
-distance wins. Works on a visible subset (>= min_players) by matching the
-visible points to a subset of template slots.
+Every 0.2 s, take a team's visible outfield players, normalise the shape
+(attack left-to-right, centred, unit spread per axis) and match it to each
+template with the Hungarian algorithm; lowest mean distance wins. Each
+window's label is the most common per-frame label. Works on a visible subset
+(>= min_players) by matching visible points to a subset of template slots.
 """
 from __future__ import annotations
 
@@ -78,7 +78,7 @@ def match(points: np.ndarray) -> dict:
     results.sort(key=lambda x: x[0])
     best_cost, best, cols = results[0]
     second = results[1][0] if len(results) > 1 else best_cost * 2
-    conf = float(np.clip((second - best_cost) / max(second, 1e-6) * 4, 0, 1))
+    conf = float(np.clip(1 - best_cost / max(second, 1e-6), 0, 1))  # 0 = tie with runner-up
     return {
         "label": best,
         "cost": float(best_cost),
@@ -97,41 +97,75 @@ def to_team_frame(xy: np.ndarray, direction: int, length=120.0, width=70.0) -> n
     return np.column_stack([x, y])
 
 
-def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps: float,
-           window_s: float = 30.0, min_players: int = 8, min_presence: float = 0.5) -> pd.DataFrame:
-    """Formation per team, per window, per phase (in / out of possession).
+FORM_COLUMNS = ["window", "t0", "t1", "team", "phase", "label", "confidence", "share",
+                "n_frames", "n_players"]
 
-    Returns one row per labelled (window, team, phase) with roles per track.
+
+def assign(points: np.ndarray, label: str) -> list[str]:
+    """Unit (D/M/F) for each point when matched to one named template."""
+    obs = normalise(points)
+    d = np.linalg.norm(obs[:, None, :] - _NORM_T[label][None, :, :], axis=2)
+    _, cols = linear_sum_assignment(d)
+    return [LINES[label][j] for j in cols]
+
+
+def frame_labels(df: pd.DataFrame, directions: dict[int, int], fps: float,
+                 min_players: int = 8, every_s: float = 0.2) -> pd.DataFrame:
+    """Template match on single frames (sampled every `every_s` seconds).
+
+    Per-frame snapshots are robust to tracker ID swaps, which break any
+    approach that averages positions per track over a long window.
     """
-    p = df[(df["role"] == "player") & (df["team"] >= 0)].merge(own, on="frame", how="left")
-    p["possession_team"] = p["possession_team"].fillna(-1).astype(int)
-    p["window"] = (p["t"] // window_s).astype(int)
-    p["phase"] = np.where(p["possession_team"] == p["team"], "in",
-                          np.where(p["possession_team"] >= 0, "out", "any"))
+    step = max(1, int(round(fps * every_s)))
+    p = df[(df["role"] == "player") & (df["team"] >= 0) & (df["frame"] % step == 0)]
     rows = []
-    for (w, team), g in p.groupby(["window", "team"]):
-        phases = [("in", g[g["phase"] == "in"]), ("out", g[g["phase"] == "out"]), ("all", g)]
-        for phase, gp in phases:
-            n_frames = gp["frame"].nunique()
-            if n_frames < fps * 2:  # need 2 s of data in this phase
+    for (frame, team), g in p.groupby(["frame", "team"]):
+        if len(g) < min_players:
+            continue
+        g = g.head(10)
+        pts = to_team_frame(g[["x", "y"]].to_numpy(), directions.get(int(team), 1))
+        m = match(pts)
+        rows.append((int(frame), int(team), m["label"], m["confidence"], len(g)))
+    return pd.DataFrame(rows, columns=["frame", "team", "label", "confidence", "n_players"])
+
+
+def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps: float,
+           window_s: float = 10.0, min_players: int = 8) -> pd.DataFrame:
+    """Formation per team, per window, per phase (in / out of possession / all).
+
+    The label is the most common per-frame label in the window; `share` is
+    how often it won and `confidence` the mean match margin of those frames.
+    """
+    fl = frame_labels(df, directions, fps, min_players)
+    if fl.empty:
+        return pd.DataFrame(columns=FORM_COLUMNS)
+    fl = fl.merge(own[["frame", "possession_team"]], on="frame", how="left")
+    fl["possession_team"] = fl["possession_team"].fillna(-1).astype(int)
+    fl["window"] = (fl["frame"] / fps // window_s).astype(int)
+    fl["phase"] = np.where(fl["possession_team"] == fl["team"], "in",
+                           np.where(fl["possession_team"] >= 0, "out", "loose"))
+    rows = []
+    for (w, team), g in fl.groupby(["window", "team"]):
+        for phase, gp in (("in", g[g["phase"] == "in"]), ("out", g[g["phase"] == "out"]), ("all", g)):
+            if len(gp) < 5:  # need at least 5 sampled frames (1 s)
                 continue
-            pres = gp.groupby("track_id")["frame"].nunique() / n_frames
-            tracks = pres[pres >= min_presence].index
-            if len(tracks) < min_players:
-                continue
-            mean = gp[gp["track_id"].isin(tracks)].groupby("track_id")[["x", "y"]].mean()
-            # Keep the 10 most-present outfielders at most.
-            mean = mean.loc[pres.loc[mean.index].sort_values(ascending=False).index[:10]]
-            pts = to_team_frame(mean.to_numpy(), directions.get(int(team), 1))
-            m = match(pts)
+            counts = gp["label"].value_counts()
+            label = counts.index[0]
             rows.append({
                 "window": int(w), "t0": w * window_s, "t1": (w + 1) * window_s,
-                "team": int(team), "phase": phase, "label": m["label"],
-                "confidence": m["confidence"], "cost": m["cost"], "n_players": len(mean),
-                "track_ids": [int(t) for t in mean.index], "roles": m["roles"],
-                "lines": m["lines"],
+                "team": int(team), "phase": phase, "label": label,
+                "confidence": float(gp.loc[gp["label"] == label, "confidence"].mean()),
+                "share": float(counts.iloc[0] / len(gp)), "n_frames": int(len(gp)),
+                "n_players": int(gp["n_players"].median()),
             })
-    return pd.DataFrame(rows)
+    return pd.DataFrame(rows, columns=FORM_COLUMNS)
+
+
+def overall(forms: pd.DataFrame, team: int) -> str | None:
+    f = forms[(forms["team"] == team) & (forms["phase"] == "all")] if len(forms) else forms
+    if f is None or f.empty:
+        return None
+    return str(f.groupby("label")["n_frames"].sum().idxmax())
 
 
 def transitions(forms: pd.DataFrame) -> pd.DataFrame:

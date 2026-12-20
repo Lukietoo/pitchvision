@@ -3,7 +3,10 @@
 Makes a believable tracks_raw.parquet (two teams in known formations, a
 ball passed between teammates, occasional turnovers) so the analysis,
 renderer and dashboard can be developed and tested without a GPU.
-Output is clearly fake: meta.json has "synthetic": true.
+It also renders a matching fake broadcast video (a panning perspective
+camera over a flat pitch) with image boxes, so the overlay renderer runs
+on the same inputs a real clip gives it. Output is clearly fake:
+meta.json has "synthetic": true.
 """
 from __future__ import annotations
 
@@ -27,11 +30,80 @@ def _place(template: str, direction: int, shift: float) -> np.ndarray:
     return np.column_stack([x, y])
 
 
+IMG_W, IMG_H = 1280, 720
+
+
+def camera(center_x: float) -> np.ndarray:
+    """Pitch metres -> image pixels for a broadcast-like view centred on x."""
+    import cv2
+
+    x0, x1 = center_x - 30, center_x + 30
+    src = np.float32([[x0, 0], [x1, 0], [x1, 70], [x0, 70]])
+    dst = np.float32([[230, 110], [1050, 110], [1480, 760], [-200, 760]])
+    return cv2.getPerspectiveTransform(src, dst)
+
+
+def _proj(Hc: np.ndarray, xy) -> np.ndarray:
+    import cv2
+
+    xy = np.asarray(xy, np.float32).reshape(-1, 1, 2)
+    return cv2.perspectiveTransform(xy, Hc).reshape(-1, 2)
+
+
+def _box(Hc, x, y, height_m=1.85, width_ratio=0.42):
+    """Image box for a person standing at pitch (x, y)."""
+    u, v = _proj(Hc, [[x, y]])[0]
+    # Pixel height scales with how far down the image the feet are (perspective).
+    h = 34 + (v - 110) / 650 * 80
+    w = h * width_ratio
+    return (u - w / 2, v - h, u + w / 2, v)
+
+
+def _draw_frame(Hc, people, ball_xy) -> np.ndarray:
+    import cv2
+
+    img = np.full((IMG_H, IMG_W, 3), (60, 130, 70), np.uint8)
+    # Mowing stripes and pitch lines, projected through the camera.
+    for i in range(0, 120, 10):
+        quad = _proj(Hc, [[i, 0], [i + 5, 0], [i + 5, 70], [i, 70]]).astype(np.int32)
+        cv2.fillPoly(img, [quad], (66, 140, 76))
+    lines = [[(0, 0), (120, 0)], [(0, 70), (120, 70)], [(0, 0), (0, 70)], [(120, 0), (120, 70)],
+             [(60, 0), (60, 70)],
+             [(0, 14.5), (20.15, 14.5)], [(20.15, 14.5), (20.15, 55.5)], [(0, 55.5), (20.15, 55.5)],
+             [(120, 14.5), (99.85, 14.5)], [(99.85, 14.5), (99.85, 55.5)], [(120, 55.5), (99.85, 55.5)]]
+    for a, b in lines:
+        pts = np.linspace(a, b, 40)
+        cv2.polylines(img, [_proj(Hc, pts).astype(np.int32)], False, (235, 235, 235), 2, cv2.LINE_AA)
+    circle = np.column_stack([60 + 9.15 * np.cos(np.linspace(0, 2 * np.pi, 80)),
+                              35 + 9.15 * np.sin(np.linspace(0, 2 * np.pi, 80))])
+    cv2.polylines(img, [_proj(Hc, circle).astype(np.int32)], True, (235, 235, 235), 2, cv2.LINE_AA)
+    # People, far to near so nearer players draw on top.
+    for (x1, y1, x2, y2), color in sorted(people, key=lambda p: p[0][3]):
+        x1, y1, x2, y2 = map(int, (x1, y1, x2, y2))
+        h = y2 - y1
+        cv2.rectangle(img, (x1, y1 + int(h * 0.18)), (x2, y1 + int(h * 0.6)), color, -1)
+        cv2.rectangle(img, (x1 + 2, y1 + int(h * 0.6)), (x2 - 2, y2), (30, 30, 30), -1)
+        cv2.circle(img, ((x1 + x2) // 2, y1 + int(h * 0.09)), max(2, int(h * 0.09)), (120, 160, 200), -1)
+    if ball_xy is not None:
+        u, v = _proj(Hc, [ball_xy])[0]
+        cv2.circle(img, (int(u), int(v) - 4), 5, (250, 250, 250), -1, cv2.LINE_AA)
+    return img
+
+
 def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: int = 7,
-             shapes=("4-4-2", "4-3-3"), noise_m: float = 0.25) -> Path:
+             shapes=("4-4-2", "4-3-3"), noise_m: float = 0.25, video: bool = True) -> Path:
+    import cv2
+
+    from .config import TEAM_BGR
+
     rng = np.random.default_rng(seed)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    cam_x = 60.0
+    writer = None
+    if video:
+        writer = cv2.VideoWriter(str(out / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps,
+                                 (IMG_W, IMG_H))
     n = int(seconds * fps)
 
     # Per-player individual wander (slow random walk), per team.
@@ -80,25 +152,39 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
                 holder_team, holder, flight = to_team, to, None
                 hold_left = int(fps * rng.uniform(1.0, 2.0))
 
+        # Camera pans smoothly after the ball.
+        cam_x += (np.clip(ball[0], 30, 90) - cam_x) * 0.05
+        Hc = camera(cam_x)
+        drawn = []
+
+        def emit(tid, role, team_lab, x, y, color):
+            box = _box(Hc, x, y)
+            if box[2] < 0 or box[0] > IMG_W or box[3] < 60 or box[1] > IMG_H:
+                return  # off camera: a real broadcast would not see this player
+            rows.append((f, t, tid, role, team_lab, x, y, *box))
+            drawn.append((box, color))
+
         for team in (0, 1):
             for i, (x, y) in enumerate(pos[team] + rng.normal(0, noise_m, (10, 2))):
-                # Simulate broadcast cut-off: players far from the ball drop out.
-                if abs(x - ball[0]) > 45 and rng.random() < 0.6:
-                    continue
-                # Team label noise like the real classifier.
-                lab = team if rng.random() > 0.05 else 1 - team
-                rows.append((f, t, 1 + team * 20 + i, "player", lab, x, y))
+                lab = team if rng.random() > 0.05 else 1 - team  # classifier noise
+                emit(1 + team * 20 + i, "player", lab, x, y, TEAM_BGR[team])
         for team, gx in ((0, 4.0), (1, C.PITCH_LENGTH - 4.0)):
-            if abs(gx - ball[0]) < 50:
-                rows.append((f, t, 11 + team * 20, "goalkeeper", team, gx + rng.normal(0, .3),
-                             35 + (ball[1] - 35) * 0.15))
-        rows.append((f, t, 99, "referee", -1, ball[0] - 8, ball[1] + 6))
-        if rng.random() > 0.08:  # ball detector misses ~8% of frames
-            rows.append((f, t, -1, "ball", -1, ball[0] + rng.normal(0, .2), ball[1] + rng.normal(0, .2)))
+            emit(11 + team * 20, "goalkeeper", team, gx + rng.normal(0, .3),
+                 35 + (ball[1] - 35) * 0.15, (40, 200, 40))
+        emit(99, "referee", -1, ball[0] - 8, ball[1] + 6, (20, 20, 20))
+        bu, bv = _proj(Hc, [ball])[0]
+        if rng.random() > 0.08 and 0 <= bu < IMG_W and 0 <= bv < IMG_H:  # detector misses ~8%
+            rows.append((f, t, -1, "ball", -1, ball[0] + rng.normal(0, .2), ball[1] + rng.normal(0, .2),
+                         bu - 6, bv - 12, bu + 6, bv))
+        if writer is not None:
+            writer.write(_draw_frame(Hc, drawn, ball))
 
-    df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS)
+    if writer is not None:
+        writer.release()
+    df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS + C.BOX_COLUMNS)
     df.to_parquet(out / "tracks_raw.parquet", index=False)
     meta = {"source": "synthetic", "synthetic": True, "fps": fps, "n_frames": n,
-            "width": 1280, "height": 720, "true_shapes": list(shapes)}
+            "width": IMG_W, "height": IMG_H, "true_shapes": list(shapes),
+            "video": str((out / "video.mp4").resolve()) if video else None}
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     return out

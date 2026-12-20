@@ -55,17 +55,34 @@ def test_end_to_end_synthetic(tmp_path):
     run = synthetic.generate(tmp_path / "run", seconds=40)
     summary = analyze.analyze(run)
     assert summary["formations"] == {"0": "4-4-2", "1": "4-3-3"}
+    assert (run / "boxes.parquet").exists()
     assert summary["passes"]["0"] + summary["passes"]["1"] > 5
     assert 99 < sum(summary["possession_pct"].values()) < 101
     assert json.loads((run / "summary.json").read_text())["fps"] == 25
 
 
-def test_render_one_frame(tmp_path):
-    from pitchvision.render import Showcase, H, W
-    run = synthetic.generate(tmp_path / "run", seconds=10)
-    analyze.analyze(run, window_s=10)
-    img = Showcase(run).frame(100, None)
-    assert img.shape == (H, W, 3)
+def test_render_both_styles(tmp_path):
+    import cv2
+    from pitchvision.render import H, W, Showcase
+    run = synthetic.generate(tmp_path / "run", seconds=6)
+    analyze.analyze(run, window_s=5)
+    s = Showcase(run)
+    assert s.frame_dashboard(100, None).shape == (H, W, 3)
+    cap = cv2.VideoCapture(str(run / "video.mp4"))
+    ok, frame = cap.read()
+    assert ok
+    assert s.frame_overlay(0, frame).shape == frame.shape
+    out = s.render(tmp_path / "clip.mp4", 0, 10, style="overlay")
+    assert out.exists() and out.stat().st_size > 0
+
+
+def test_boxes_keep_frames_without_homography():
+    raw = pd.DataFrame({"frame": [0, 0, 1], "t": [0, 0, .04], "track_id": [1, 1, 1], "role": "player",
+                        "team": [0, 0, 1], "x": [10.0, 10.0, np.nan], "y": [5.0, 5.0, np.nan],
+                        "bx1": 1.0, "by1": 1.0, "bx2": 2.0, "by2": 2.0})
+    b = tracks.boxes(raw)
+    assert len(b) == 3 and set(b["team"]) == {0}  # majority vote applied
+    assert len(tracks.clean(raw, 25, min_track_seconds=0)) == 2  # NaN pitch rows dropped
 
 
 def test_homography_recovers_known_camera():

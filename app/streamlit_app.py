@@ -114,7 +114,7 @@ with tab_form:
             ft = f[f["team"] == team]
             with cols[team]:
                 st.subheader(f"{names[team]}: {ft['label'].mode().iloc[0] if len(ft) else '--'}")
-                st.dataframe(ft[["t0", "t1", "label", "confidence", "n_players"]], hide_index=True,
+                st.dataframe(ft[["t0", "t1", "label", "share", "confidence", "n_players"]], hide_index=True,
                              width="stretch")
         tr = RUNS / run / "transitions.csv"
         if tr.exists():
