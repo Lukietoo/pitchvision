@@ -39,6 +39,10 @@ LANE_RANGE_M = 35.0
 OPEN = (90, 230, 90)
 BLOCKED = (175, 175, 175)  # grey, so it never reads as a team colour
 GAP_COLOR = (40, 220, 255)  # amber
+UNIT_DEPTH_M = 12.0  # max depth spread for a unit to count as a line
+LEVEL_M = 6.0        # neighbours must be this level for the space between them to be a gap
+GAP_MAX_M = 25.0     # wider than this is two players far apart, not a gap
+MAX_GAPS = 2
 
 
 def recover_homographies(raw: pd.DataFrame) -> dict[int, np.ndarray]:
@@ -107,6 +111,15 @@ class Field(Playbook):
         u, v = self.proj(Hm, [xy])[0].astype(int)
         v += dy
         (tw, th), _ = cv2.getTextSize(text, FONT, size, 1)
+        # Nudge down until it clears labels already drawn this frame.
+        placed = getattr(self, "_placed", [])
+        for _ in range(6):
+            r = (u - tw // 2 - 8, v - th - 10, u + tw // 2 + 8, v + 6)
+            if not any(r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3] for q in placed):
+                break
+            v += th + 20
+        placed.append((u - tw // 2 - 8, v - th - 10, u + tw // 2 + 8, v + 6))
+        self._placed = placed
         translucent_box(img, u - tw // 2 - 8, v - th - 10, u + tw // 2 + 8, v + 6, 0.7)
         put(img, text, (u - tw // 2, v), size, color, 1)
 
@@ -118,7 +131,7 @@ class Field(Playbook):
         c1 = np.array(C.TEAM_BGR[1], np.float32)
         p = pc.T[..., None].astype(np.float32)  # (70, 120, 1)
         color = (p * c0 + (1 - p) * c1).astype(np.uint8)
-        alpha = ((np.abs(p - 0.5) * 2) ** 0.8 * 0.42).astype(np.float32)
+        alpha = ((np.abs(p - 0.5) * 2) ** 0.8 * 0.32).astype(np.float32)
         # Grid cell (i, j) covers pitch metres [i, i+1) x [j, j+1): sample at centres.
         S = np.array([[1, 0, 0.5], [0, 1, 0.5], [0, 0, 1]], np.float64)
         M = Hm @ S
@@ -154,18 +167,32 @@ class Field(Playbook):
             sel = xy[[u == unit for u in units]]
             if len(sel) < 2:
                 continue
-            sel = sel[np.argsort(sel[:, 1])]
-            lines[unit] = sel
+            # A unit only reads as a line when its players are roughly level.
+            if np.ptp(sel[:, 0]) > UNIT_DEPTH_M:
+                continue
+            lines[unit] = sel[np.argsort(sel[:, 1])]
+        if "D" in lines:
+            sel = lines["D"]
+            gaps = []
             for a, b in zip(sel[:-1], sel[1:]):
                 gap = float(np.linalg.norm(b - a))
-                if gap > GAP_M:
-                    # Open channel between two defenders, 4 m deep either side.
-                    n = np.array([1.0, 0.0])
-                    quad = [a - 4 * n, b - 4 * n, b + 4 * n, a + 4 * n]
-                    self.poly_on_field(img, Hm, quad, GAP_COLOR, 0.28)
-                    self.label_on_field(img, Hm, (a + b) / 2, f"GAP {gap:.0f} m", GAP_COLOR, 0.55)
+                if GAP_M < gap < GAP_MAX_M and abs(a[0] - b[0]) < LEVEL_M:
+                    gaps.append((gap, a, b))
                 else:
                     self.line_on_field(img, Hm, a, b, kit, 3)
+            gaps.sort(key=lambda g: -g[0])
+            for k, (gap, a, b) in enumerate(gaps):
+                if k >= MAX_GAPS:
+                    self.line_on_field(img, Hm, a, b, kit, 3)
+                    continue
+                # Open channel between two defenders, 4 m deep either side.
+                n = np.array([1.0, 0.0])
+                quad = [a - 4 * n, b - 4 * n, b + 4 * n, a + 4 * n]
+                self.poly_on_field(img, Hm, quad, GAP_COLOR, 0.28)
+                self.label_on_field(img, Hm, (a + b) / 2, f"GAP {gap:.0f} m", GAP_COLOR, 0.55)
+        if "M" in lines:
+            for a, b in zip(lines["M"][:-1], lines["M"][1:]):
+                self.line_on_field(img, Hm, a, b, kit, 2)
         # Last line: 2nd deepest outfielder, across the pitch.
         depth = xy[:, 0] if direction > 0 else 120 - xy[:, 0]
         if len(depth) >= 2:
@@ -236,6 +263,7 @@ class Field(Playbook):
 
     def frame_field(self, fi: int, bc: np.ndarray) -> np.ndarray:
         img = bc.copy()
+        self._placed = []
         Hm = self.H_at(fi)
         boxes = self.boxes_by_frame.get(fi)
         poss = int(self.own.loc[fi, "possession_team"]) if fi in self.own.index else -1

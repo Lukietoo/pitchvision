@@ -201,8 +201,14 @@ def jersey_colors(video: Path, boxes: pd.DataFrame, n_frames: int = 40) -> dict[
         hsv = cv2.cvtColor(bgr.reshape(1, 1, 3), cv2.COLOR_BGR2HSV)[0, 0].astype(int)
         # Broadcast footage is dull: push saturation and brightness so the
         # overlay pops, without changing the hue.
-        hsv[1] = min(255, int(hsv[1] * 1.6)) if hsv[1] > 40 else hsv[1]
-        hsv[2] = max(210, hsv[2])
+        if hsv[2] < 120 and hsv[1] > 15:
+            # Dark kit (navy, maroon): lifting brightness alone washes it out to
+            # grey-white, so keep the hue and make it strongly saturated.
+            hsv[1] = max(170, min(255, int(hsv[1] * 2)))
+            hsv[2] = max(170, min(235, int(hsv[2] * 2.4)))
+        else:
+            hsv[1] = min(255, int(hsv[1] * 1.6)) if hsv[1] > 40 else hsv[1]
+            hsv[2] = max(210, hsv[2])
         vivid = cv2.cvtColor(np.uint8(hsv).reshape(1, 1, 3), cv2.COLOR_HSV2BGR)[0, 0]
         out[team] = tuple(int(v) for v in vivid)
     if len(out) == 2 and np.linalg.norm(np.subtract(out[0], out[1])) < 60:
