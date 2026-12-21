@@ -122,3 +122,31 @@ def test_pitch_control_with_an_empty_team():
     assert np.isfinite(pc).all() and pc.min() > 0.99
     both_empty = pitch_control.control(np.zeros((0, 2)), np.zeros((0, 2)), np.zeros((0, 2)), np.zeros((0, 2)))
     assert np.allclose(both_empty, 0.5)
+
+
+def test_phase_classification():
+    from pitchvision import phases
+    assert phases.classify(True, 30) == "build-up"
+    assert phases.classify(True, 80) == "final third"
+    assert phases.classify(False, 65) == "high press"
+    assert phases.classify(False, 30) == "low block"
+
+
+def test_phases_and_playbook_on_synthetic(tmp_path):
+    from pitchvision.playbook import H, W, Playbook
+    run = synthetic.generate(tmp_path / "run", seconds=8)
+    summary = analyze.analyze(run, window_s=4)
+    ph = pd.read_parquet(run / "phases.parquet")
+    assert not ph.empty and set(ph["phase"]) <= set(__import__("pitchvision.phases").phases.PHASE_ORDER)
+    assert summary["phase_share_pct"]
+    pb = Playbook(run)
+    import cv2
+    ok, frame = cv2.VideoCapture(str(run / "video.mp4")).read()
+    assert ok and pb.frame_playbook(0, frame).shape == (H, W, 3)
+
+
+def test_align_template_matches_its_own_shape():
+    tpl, roles, pairs = formations.align_template(TEMPLATES["4-3-3"] * [60, 50] + [20, 10], "4-3-3")
+    assert len(pairs) == 10 and len(roles) == 10
+    obs = TEMPLATES["4-3-3"] * [60, 50] + [20, 10]
+    assert max(np.linalg.norm(obs[i] - tpl[j]) for i, j in pairs) < 1e-6

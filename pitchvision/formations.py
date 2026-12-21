@@ -192,3 +192,20 @@ def transitions(forms: pd.DataFrame) -> pd.DataFrame:
     j = a.merge(b, on=["window", "team"])
     return (j.groupby(["team", "in_shape", "out_shape"]).size().rename("count")
             .reset_index().sort_values("count", ascending=False))
+
+
+def align_template(points: np.ndarray, label: str):
+    """Textbook positions of `label` laid over the observed shape.
+
+    The template is scaled and centred to the observed points' own spread,
+    so the difference between the two is the team's deviation from the
+    textbook shape. Returns (template_points, roles, pairs) where pairs are
+    (observed_index, template_index) from the Hungarian matching.
+    """
+    pts = np.asarray(points, dtype=float)
+    mean, std = pts.mean(axis=0), pts.std(axis=0)
+    std[std < 1e-6] = 1.0
+    tpl = _NORM_T[label] * std + mean
+    d = np.linalg.norm(normalise(pts)[:, None, :] - _NORM_T[label][None, :, :], axis=2)
+    r, c = linear_sum_assignment(d)
+    return tpl, ROLES[label], list(zip(r.tolist(), c.tolist()))

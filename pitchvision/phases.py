@@ -1,0 +1,95 @@
+"""Phase of play and block metrics per team.
+
+Soccer has no fixed plays, so the closest thing to a playbook is a team's
+shape (formation) plus its phase of play. The phase comes from who has
+the ball and how high the team sits, measured from its own goal line:
+
+  in possession       centroid < 45 m   build-up
+                      45 to 70 m        progression
+                      > 70 m            final third
+  out of possession   centroid > 60 m   high press
+                      42 to 60 m        mid block
+                      < 42 m            low block
+
+The thresholds are heuristics on a 120 m pitch, not a standard. Broadcast
+footage only shows part of the pitch, so metrics use visible players and
+need at least `min_players` of them.
+"""
+from __future__ import annotations
+
+import numpy as np
+import pandas as pd
+
+IN_PHASES = [("build-up", 0, 45), ("progression", 45, 70), ("final third", 70, 200)]
+OUT_PHASES = [("low block", 0, 42), ("mid block", 42, 60), ("high press", 60, 200)]
+PHASE_ORDER = ["build-up", "progression", "final third", "high press", "mid block", "low block"]
+
+PHASE_COLUMNS = ["frame", "t", "team", "in_possession", "phase", "centroid_depth_m",
+                 "line_height_m", "length_m", "width_m", "compactness_m", "n_players"]
+
+
+def classify(in_possession: bool, centroid_depth: float) -> str:
+    table = IN_PHASES if in_possession else OUT_PHASES
+    for name, lo, hi in table:
+        if lo <= centroid_depth < hi:
+            return name
+    return table[-1][0]
+
+
+def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps: float,
+           every_s: float = 0.2, smooth_s: float = 2.0, min_players: int = 6) -> pd.DataFrame:
+    step = max(1, int(round(fps * every_s)))
+    p = df[(df["role"] == "player") & (df["team"] >= 0) & (df["frame"] % step == 0)].copy()
+    if p.empty:
+        return pd.DataFrame(columns=PHASE_COLUMNS)
+    # Depth = metres from the team's own goal line.
+    dirs = p["team"].map(lambda t: directions.get(int(t), 1))
+    p["depth"] = np.where(dirs > 0, p["x"], 120.0 - p["x"])
+    poss = own.set_index("frame")["possession_team"]
+
+    rows = []
+    for (frame, team), g in p.groupby(["frame", "team"]):
+        if len(g) < min_players:
+            continue
+        d, y = g["depth"].to_numpy(), g["y"].to_numpy()
+        cd, cy = d.mean(), y.mean()
+        pt = int(poss.get(frame, -1))
+        rows.append({
+            "frame": int(frame), "t": frame / fps, "team": int(team),
+            "in_possession": pt == team, "possession_known": pt >= 0,
+            "centroid_depth_m": cd,
+            # 2nd-deepest visible outfielder: robust to one player dropping very deep.
+            "line_height_m": float(np.sort(d)[min(1, len(d) - 1)]),
+            "length_m": float(d.max() - d.min()), "width_m": float(y.max() - y.min()),
+            "compactness_m": float(np.hypot(d - cd, y - cy).mean()), "n_players": len(g),
+        })
+    out = pd.DataFrame(rows)
+    if out.empty:
+        return pd.DataFrame(columns=PHASE_COLUMNS)
+
+    # Smooth metrics, then label; carry possession through loose-ball frames.
+    win = max(1, int(round(smooth_s / every_s)))
+    parts = []
+    for team, g in out.groupby("team"):
+        g = g.sort_values("frame").copy()
+        for col in ("centroid_depth_m", "line_height_m", "length_m", "width_m", "compactness_m"):
+            g[col] = g[col].rolling(win, center=True, min_periods=1).median()
+        known = g["in_possession"].where(g["possession_known"])
+        g["in_possession"] = known.ffill().bfill().fillna(False).astype(bool)
+        g["phase"] = [classify(ip, c) for ip, c in zip(g["in_possession"], g["centroid_depth_m"])]
+        # Majority vote over the smoothing window removes one-sample flicker.
+        codes = g["phase"].map(PHASE_ORDER.index)
+        g["phase"] = (codes.rolling(win, center=True, min_periods=1)
+                      .apply(lambda s: pd.Series(s).mode().iloc[0], raw=True)
+                      .astype(int).map(lambda i: PHASE_ORDER[i]))
+        parts.append(g)
+    return pd.concat(parts, ignore_index=True)[PHASE_COLUMNS]
+
+
+def summary(ph: pd.DataFrame) -> dict:
+    """Share of time in each phase per team, in percent."""
+    out = {}
+    for team, g in ph.groupby("team"):
+        share = g["phase"].value_counts(normalize=True) * 100
+        out[str(int(team))] = {k: round(float(v), 1) for k, v in share.items()}
+    return out

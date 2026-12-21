@@ -2,7 +2,7 @@
 
   extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
   analyze  RUN                                                 (CPU)
-  render   RUN [--out showcase.mp4] [--style overlay|dashboard] (CPU)
+  render   RUN [--out showcase.mp4] [--style overlay|dashboard|playbook] (CPU)
   synthetic RUN [--seconds 60]                                 fake data, no GPU
   all      VIDEO --out RUN                                     extract + analyze + render
 """
@@ -35,7 +35,7 @@ def main(argv=None):
     r.add_argument("--start", type=int, default=0)
     r.add_argument("--end", type=int)
     r.add_argument("--teams", nargs=2, default=["Team A", "Team B"])
-    r.add_argument("--style", choices=["overlay", "dashboard"], default="overlay")
+    r.add_argument("--style", choices=["overlay", "dashboard", "playbook"], default="overlay")
 
     s = sub.add_parser("synthetic")
     s.add_argument("run")
@@ -47,7 +47,7 @@ def main(argv=None):
     al.add_argument("--models", default="models")
     al.add_argument("--device", default="cuda")
     al.add_argument("--max-frames", type=int)
-    al.add_argument("--style", choices=["overlay", "dashboard"], default="overlay")
+    al.add_argument("--style", choices=["overlay", "dashboard", "playbook"], default="overlay")
 
     args = ap.parse_args(argv)
 
@@ -70,6 +70,8 @@ def main(argv=None):
         if args.cmd == "analyze":
             return
     from .render import Showcase
+    if getattr(args, "style", "overlay") == "playbook":
+        from .playbook import Playbook as Showcase  # noqa: F811
     out = getattr(args, "out", None) if args.cmd == "render" else None
     out = Path(out) if out else Path(run) / "showcase.mp4"
     teams = getattr(args, "teams", ["Team A", "Team B"])

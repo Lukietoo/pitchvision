@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from . import formations, stats, tracks
+from . import formations, phases, stats, tracks
 
 
 def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -> dict:
@@ -40,6 +40,8 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
     forms = formations.detect(df, own, dirs, fps, window_s=window_s, min_players=min_players)
     forms.to_parquet(run / "formations.parquet", index=False)
     formations.transitions(forms).to_csv(run / "transitions.csv", index=False)
+    ph = phases.detect(df, own, dirs, fps)
+    ph.to_parquet(run / "phases.parquet", index=False)
 
     poss = stats.possession_pct(own)
     summary = {
@@ -50,6 +52,7 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
         "passes": {str(t): int(((events["type"] == "pass") & (events["team"] == t)).sum()) for t in (0, 1)},
         "turnovers": int((events["type"] == "turnover").sum()),
         "formations": {str(t): formations.overall(forms, t) for t in (0, 1)},
+        "phase_share_pct": phases.summary(ph),
         "top_distance": players.head(3)[["track_id", "team", "distance_m"]].round(1).to_dict("records")
         if not players.empty else [],
     }
