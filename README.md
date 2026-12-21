@@ -2,9 +2,29 @@
 
 Turn a soccer broadcast clip into a tactical breakdown: every player tracked and mapped onto a top-down pitch, live possession and passes, each team's formation, and a pitch control map showing who owns the space.
 
-![Showcase render](docs/demo_synthetic.gif)
+![Field-style analysis on a real broadcast clip](docs/demo_field.gif)
 
-*This GIF is the built-in synthetic match (`python -m pitchvision synthetic`), which fakes a broadcast camera so the renderer can be tested without a GPU. Real runs draw the same overlays on the real broadcast.*
+*Real broadcast footage, `field` style. Each team's shape and phase of play, gaps in the back line (amber), the last line (white dashes), and passing lanes from the ball carrier (green = open, grey = blocked by an opponent within 2 m). Pitch control is tinted onto the grass in each team's kit colour.*
+
+## Results on real footage
+
+Run on the first 30 s of the three [roboflow/sports](https://github.com/roboflow/sports) sample clips (2,250 frames at 1080p) on a Colab T4:
+
+| | |
+| --- | --- |
+| Frames with a pitch mapping | 2,250 / 2,250 |
+| GPU extraction speed | about 1.2 s per frame (15 min per 30 s clip) |
+| Analysis + rendering on a laptop CPU | about 1.5 min per clip |
+
+| Clip | Possession (A / B) | Formations (A / B) | Passes (A / B) | Turnovers |
+| --- | --- | --- | --- | --- |
+| `0bfacc_0` | 0% / 100% | 4-4-2 / 3-4-3 | 0 / 10 | 1 |
+| `2e57b9_0` | 76% / 24% | 4-2-3-1 / 5-3-2 | 3 / 1 | 3 |
+| `08fd33_0` | 38% / 62% | 5-3-2 / 3-4-3 | 4 / 5 | 3 |
+
+These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The formation labels are the shakiest part (see Limitations).
+
+![Still frame, field style](docs/field_still.jpg)
 
 ## What it does
 
@@ -25,7 +45,7 @@ Turn a soccer broadcast clip into a tactical breakdown: every player tracked and
 
 ## Quick start
 
-**On Colab (GPU).** Open [`notebooks/colab_pipeline.ipynb`](notebooks/colab_pipeline.ipynb) in Colab, pick a T4 runtime, and run every cell. It downloads the pretrained models and sample clips, then runs the whole pipeline.
+**On Colab (GPU).** [Open the notebook in Colab](https://colab.research.google.com/github/Lukietoo/pitchvision/blob/main/notebooks/colab_pipeline.ipynb), pick a T4 runtime, and run cells 1 to 5. It downloads the pretrained models and sample clips, tracks 30 s of each clip and downloads `tracks.zip` (a few MB). Unzip it into `runs/` locally to analyse and render.
 
 **Locally (no GPU needed for analysis, rendering and the dashboard).**
 
@@ -45,6 +65,7 @@ streamlit run app/streamlit_app.py
 ```bash
 bash scripts/setup_models.sh                      # models + 3 sample clips
 python -m pitchvision all data/0bfacc_0.mp4 --out runs/0bfacc --max-frames 750
+python -m pitchvision render runs/0bfacc --style field --out runs/0bfacc/field.mp4
 ```
 
 `extract` works on a CPU (`--device cpu`), just slowly. On Apple Silicon try `--device mps`.
@@ -78,6 +99,8 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 - Track IDs are tracker IDs, not jersey numbers, and they can swap when players cross.
 - Attack direction is inferred per clip (the deeper team defends the left goal), so a clip that spans half time will be wrong.
 - Pitch control ignores player velocity limits beyond a simple max speed and treats every player the same.
+- Formation labels on a 30 s broadcast clip are noisy. The camera shows part of the pitch, so the matcher often sees 8 or 9 outfielders, and neighbouring templates (5-3-2 vs 3-4-3, for example) can swap between windows.
+- Gaps and passing lanes are geometry only: a gap is two level defenders 10 to 25 m apart, and a lane is blocked if an opponent is within 2 m of the straight line. Neither knows about body orientation or pressure.
 
 ## Tests
 
@@ -85,8 +108,8 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 pytest -q
 ```
 
-The tests cover template matching, pitch control, distance and speed, ball interpolation, the homography, and an end-to-end synthetic run whose known formations (4-4-2 vs 4-3-3) must come back out.
+25 tests cover template matching, pitch control, distance and speed, ball interpolation, the homography (including recovering the camera from tracks), phases, every render style, and an end-to-end synthetic run whose known formations (4-4-2 vs 4-3-3) must come back out. `python -m pitchvision synthetic runs/demo` makes a fake match with a moving broadcast camera, so everything after extraction can be tried without a GPU.
 
 ## Credits
 
-Pretrained models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). The formation approach follows [Shaw and Glickman](https://sportperformanceanalysis.com/article/a-new-way-of-classifying-team-formations-in-football). Test data is from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate).
+Pretrained models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). The formation approach follows Shaw and Glickman, *Dynamic analysis of team strategy in professional football* (2019). Pitch control follows Spearman, *Beyond Expected Goals* (2018). The Colab notebook can optionally pull a clip from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate).
