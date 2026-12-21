@@ -118,6 +118,7 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
     rows = []
     H, H_age = None, 10**9
     n_with_h = 0
+    h_frames, h_mats = [], []  # pitch->image, for drawing on the grass later
     gen = sv.get_video_frames_generator(str(video), end=n_total)
     for fi, frame in enumerate(tqdm(gen, total=n_total, desc="tracking")):
         # Homography from pitch keypoints; hold the last good one briefly.
@@ -132,6 +133,9 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
             H_age += 1
         H_ok = H is not None and H_age <= hold_homography
         n_with_h += int(H_ok)
+        if H_ok:
+            h_frames.append(fi)
+            h_mats.append(np.linalg.inv(H))
 
         people = detect_people(frame)
         people = people[people.class_id != C.BALL_CLASS_ID]
@@ -175,6 +179,8 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
 
     df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS + C.BOX_COLUMNS)
     df.to_parquet(out_dir / "tracks_raw.parquet", index=False)
+    if h_frames:
+        np.savez_compressed(out_dir / "homography.npz", frames=np.array(h_frames), H=np.stack(h_mats))
     meta = {"source": video.name, "video": str(video.resolve()), "fps": fps, "n_frames": n_total,
             "width": info.width, "height": info.height,
             "frames_with_homography": n_with_h}

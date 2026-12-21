@@ -272,7 +272,7 @@ class Showcase:
 
     # --- drawing on the broadcast frame ---
 
-    def overlay_players(self, img: np.ndarray, fi: int) -> np.ndarray:
+    def overlay_players(self, img: np.ndarray, fi: int, motion: bool = True) -> np.ndarray:
         b = self.boxes_by_frame.get(fi)
         if b is None:
             return img
@@ -301,7 +301,7 @@ class Showcase:
                 cv2.fillPoly(img, [tri], HOLDER, cv2.LINE_AA)
                 cv2.polylines(img, [tri], True, (0, 0, 0), 1, cv2.LINE_AA)
             key = (fi, int(r.track_id))
-            if key in self.motion.index:
+            if motion and key in self.motion.index:
                 kmh, cum = self.motion.loc[key]
                 y = foot + int(w * 0.2) + 34
                 put(img, f"{kmh:4.1f} km/h", (cx - 34, y), 0.42, (0, 0, 0), 3)

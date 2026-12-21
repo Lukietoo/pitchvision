@@ -19,6 +19,8 @@ Turn a soccer broadcast clip into a tactical breakdown: every player tracked and
 | Pitch control | Time-to-intercept model (reaction time + max speed, after Spearman 2018), logistic in the arrival-time gap |
 | Showcase video, `overlay` style (default) | The broadcast at native size with team ellipses, track ids, live speed (km/h) and distance (m) under each player, a marker on the ball and on the player who has it, a team ball control box, formation tags and a radar with formation lines and pitch control |
 | Showcase video, `dashboard` style | 1920 x 1080: overlaid broadcast, full minimap, live stats panel, formations and event feed (`--style dashboard`) |
+| Showcase video, `playbook` style | Broadcast beside a card per team: detected formation, live positions over the textbook template, phase of play (build-up, progression, final third, high press, mid block, low block) and block metrics (`--style playbook`) |
+| Showcase video, `field` style | Analysis drawn on the grass itself through the per-frame homography: pitch control tint, the defending team's unit lines, gaps over 10 m between neighbouring defenders, space between the lines, the last line, and passing lanes from the ball carrier (open, blocked by an opponent within 2 m, and the most forward open one) (`--style field`) |
 | Dashboard | Streamlit: video, pitch control scrubber, formation tables, player heatmaps, events |
 
 ## Quick start
@@ -65,6 +67,9 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 | `pitchvision/formations.py` | Template matching, roles, shape transitions |
 | `pitchvision/pitch_control.py` | Vectorised pitch control on a 48 x 28 grid |
 | `pitchvision/render.py` | Showcase video, overlay and dashboard styles |
+| `pitchvision/playbook.py` | Playbook style |
+| `pitchvision/fieldviz.py` | Field style (on-pitch analysis) |
+| `pitchvision/phases.py` | Phase of play per team |
 | `app/streamlit_app.py` | Dashboard |
 
 ## Limitations

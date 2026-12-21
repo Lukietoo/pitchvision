@@ -150,3 +150,24 @@ def test_align_template_matches_its_own_shape():
     assert len(pairs) == 10 and len(roles) == 10
     obs = TEMPLATES["4-3-3"] * [60, 50] + [20, 10]
     assert max(np.linalg.norm(obs[i] - tpl[j]) for i, j in pairs) < 1e-6
+
+
+def test_recovered_homography_reprojects_feet(tmp_path):
+    import cv2
+    from pitchvision.fieldviz import recover_homographies
+    run = synthetic.generate(tmp_path / "run", seconds=2)
+    raw = pd.read_parquet(run / "tracks_raw.parquet")
+    Hs = recover_homographies(raw)
+    assert len(Hs) > 0
+    r = raw[(raw.frame == min(Hs)) & (raw.role != "ball") & raw.x.notna()]
+    proj = cv2.perspectiveTransform(r[["x", "y"]].to_numpy(np.float32).reshape(-1, 1, 2), Hs[min(Hs)]).reshape(-1, 2)
+    feet = np.column_stack([(r.bx1 + r.bx2) / 2, r.by2])
+    assert np.abs(proj - feet).max() < 2.0  # pixels
+
+
+def test_field_style_renders(tmp_path):
+    from pitchvision.fieldviz import Field
+    run = synthetic.generate(tmp_path / "run", seconds=8)
+    analyze.analyze(run, window_s=4)
+    out = Field(run).render(tmp_path / "field.mp4", 100, 110)
+    assert out.exists() and out.stat().st_size > 0
