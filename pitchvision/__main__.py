@@ -2,6 +2,7 @@
 
   extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
   analyze  RUN                                                 (CPU)
+  scout    [--out report.html]                          season report from StatsBomb open data (CPU)
   render   RUN [--out showcase.mp4] [--style overlay|dashboard|playbook|field] (CPU)
   synthetic RUN [--seconds 60]                                 fake data, no GPU
   all      VIDEO --out RUN                                     extract + analyze + render
@@ -49,7 +50,19 @@ def main(argv=None):
     al.add_argument("--max-frames", type=int)
     al.add_argument("--style", choices=["overlay", "dashboard", "playbook", "field"], default="overlay")
 
+    sc = sub.add_parser("scout")
+    sc.add_argument("--data", default="data/statsbomb")
+    sc.add_argument("--out", default="runs/scout/leverkusen.html")
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "scout":
+        from . import scout, season
+        folder = season.download(Path(args.data))
+        season.build(folder)
+        scout.write_report(folder, "Bayer Leverkusen", Path(args.out))
+        print(f"wrote {args.out}")
+        return
 
     if args.cmd in ("extract", "all"):
         from .extract import extract

@@ -26,6 +26,23 @@ These are raw pipeline outputs with no hand labels to score them against, so tre
 
 ![Still frame, field style](docs/field_still.jpg)
 
+## Season scouting
+
+The video pipeline covers seconds of a match. `scout` asks similar tactical questions over a season, using StatsBomb open data (not video): [the report](docs/leverkusen_scouting.html) covers Bayer Leverkusen's unbeaten 2023/24 Bundesliga season.
+
+```bash
+python -m pitchvision scout    # downloads about 390 MB once, then writes runs/scout/leverkusen.html
+```
+
+- **Data:** 34 matches and 71,583 passes and carries. Player positions can be used in 31 matches; in the other three, the published position file does not match the events.
+- **Past the back line:** Leverkusen did it 1,632 times to their opponents' 847. A quarter of theirs led to a shot within 15 s, and almost half of those through the centre did.
+- **Wide gaps did not predict shots.** Moments with a 10 to 25 m gap between neighbouring defenders led to a shot slightly less often (8.5% against 10.6%, matched on ball position). The `field` video style draws those gaps, so treat them as a description of the shape, not a sign of danger.
+- **Limits:** only players in camera view are recorded, the results are patterns and not causes, and a single opponent means at most two matches.
+
+Data source: StatsBomb. Raw data is not included here because its user agreement does not allow redistribution.
+
+<img src="pitchvision/assets/statsbomb.png" alt="StatsBomb" width="240">
+
 ## What it does
 
 | Output | How |
@@ -91,6 +108,8 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 | `pitchvision/playbook.py` | Playbook style |
 | `pitchvision/fieldviz.py` | Field style (on-pitch analysis) |
 | `pitchvision/phases.py` | Phase of play per team |
+| `pitchvision/season.py` | Season data: back line, breaks, open passes, gap test |
+| `pitchvision/scout.py` | One-page scouting report |
 | `app/streamlit_app.py` | Dashboard |
 
 ## Limitations
@@ -108,7 +127,7 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 pytest -q
 ```
 
-25 tests cover template matching, pitch control, distance and speed, ball interpolation, the homography (including recovering the camera from tracks), phases, every render style, and an end-to-end synthetic run whose known formations (4-4-2 vs 4-3-3) must come back out. `python -m pitchvision synthetic runs/demo` makes a fake match with a moving broadcast camera, so everything after extraction can be tried without a GPU.
+33 tests cover template matching, pitch control, distance and speed, ball interpolation, the homography (including recovering the camera from tracks), phases, every render style, and an end-to-end synthetic run whose known formations (4-4-2 vs 4-3-3) must come back out. `python -m pitchvision synthetic runs/demo` makes a fake match with a moving broadcast camera, so everything after extraction can be tried without a GPU.
 
 ## Credits
 

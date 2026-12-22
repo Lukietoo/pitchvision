@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Leverkusen scouting report</title>
+<meta name="claude:search" content="A soccer scouting report on Bayer Leverkusen's 2023/24 Bundesliga season. Filter by opponent, venue or half of the season to see where each side got past the back line and how often it led to a shot. Red and white page with a pitch diagram, match list and player bars.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#161314);--ink:light-dark(#171314,#f5efef);--soft:light-dark(#645b5c,#b5a9aa);--rule:light-dark(#ded6d6,#3b3233);--us:light-dark(#d81e2c,#e5484d);--them:light-dark(#1f6fb0,#3d8fd1);--pitch:light-dark(#f6f1f0,#211b1c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-inline:max(16px,calc((100vw - 1160px)/2))}
+h1,h2,.fig b{font-family:"Barlow Condensed",Barlow,sans-serif;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px);max-width:30ch}h2{font-size:30px}
+p{max-width:66ch;margin:10px 0 0}.soft{color:var(--soft)}
+.top{background:#c4121f;color:#fff}.top p{color:#fff}
+.bar{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:end;margin-bottom:26px}
+label{display:grid;gap:4px;font-weight:600;font-size:14px}
+select,button{font:500 16px Barlow,sans-serif;min-height:44px;padding:8px 14px;border:1px solid var(--soft);border-radius:4px;background:var(--bg);color:var(--ink)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+:focus-visible{outline:3px solid var(--us);outline-offset:2px}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.two{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px}
+svg{display:block;width:100%;height:auto}svg text{fill:var(--ink);font-family:Barlow,sans-serif}
+.figs{display:grid;grid-template-columns:1fr 1fr;gap:22px 28px;margin-top:22px}
+.fig b{display:block;font-size:42px}.fig span{color:var(--soft);font-size:15px;display:block}
+.key{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px}
+.rule{border-top:1px solid var(--rule)}
+.row{display:grid;grid-template-columns:minmax(0,15em) minmax(0,1fr) 8.5em;gap:12px;align-items:center;padding:6px 0}
+.track{height:14px}.track i{display:block;height:100%;border-radius:0 4px 4px 0;background:var(--us)}
+.row span:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:8px 10px;border-bottom:1px solid var(--rule);white-space:nowrap}
+th{font-size:14px;color:var(--soft);font-weight:600}th:nth-child(-n+2),td:nth-child(-n+2){text-align:left}
+.logo{background:#fff;padding:10px 14px;display:inline-block;border-radius:4px}.logo img{display:block;width:240px;max-width:100%}
+@media(max-width:760px){.two{grid-template-columns:minmax(0,1fr);gap:28px}.row{grid-template-columns:minmax(0,1fr) 8.5em}.track{grid-row:2;grid-column:1/-1}table{font-size:14px}th,td{padding:7px 6px}}
+</style></head><body>
+<header class="band top"><h1 id="title"></h1><p id="lede"></p></header>
+<main>
+<section class="band">
+ <div class="bar"><label for="pick">Matches<select id="pick"></select></label>
+ <div class="seg" role="group" aria-label="Which side has the ball"><button id="b-us" aria-pressed="true">Leverkusen attacking</button><button id="b-them" aria-pressed="false">Opponents attacking</button></div></div>
+ <div class="two"><div id="pitch"></div><div><h2 id="where"></h2><p class="soft" id="read"></p><div class="figs" id="figs"></div></div></div>
+</section>
+<section class="band rule"><h2>Who plays the open forward pass</h2>
+<p>Season totals. Each player's passes made while a team-mate was open further up the pitch, and how often they found that team-mate. “Open” means no opponent within 2 m of the straight line, and at least three opponents taken out of play.</p><div id="players" style="margin-top:18px"></div></section>
+<section class="band rule"><div class="two"><div><h2>Shape</h2><p>Share of league minutes by listed formation. StatsBomb records these; they aren't detected by this tool.</p><div id="forms" style="margin-top:14px"></div></div>
+<div><h2>Wide gaps did not mean more shots</h2><p id="gap"></p></div></div></section>
+<section class="band rule"><h2>Matches</h2><p class="soft">Breaks are moves past the back line. Expected goals (xG) include penalties.</p><div class="scroll" style="margin-top:14px"><table><thead><tr><th>Week</th><th>Opponent</th><th>Score</th><th>xG</th><th>Breaks for</th><th>Breaks against</th><th>Their shape</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+<section class="band rule"><h2>How to read this</h2>
+<p>A break is a completed open-play pass or carry that starts 45 to 90 m up the pitch and ends beyond the second-deepest defender in camera view. A defender outside the picture is not counted, so some breaks may have had cover. “Led to a shot” means the same possession had a shot within 15 seconds.</p>
+<p>These are patterns, not causes. In three matches the published position file does not match the events, so those have scores and xG only. One opponent means at most two matches, so treat those numbers as notes for a video session.</p>
+<p style="margin:20px 0 10px">Data source: StatsBomb open data. The analysis is not StatsBomb's.</p><div class="logo"><img alt="StatsBomb" src="data:image/png;base64,__LOGO__"></div></section>
+</main>
+<script>{
+const D=__DATA__,$=i=>document.getElementById(i),M=D.matches;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt()};`),pc=x=>Math.round(x*100)+'%',sum=(a,f)=>a.reduce((n,x)=>n+f(x),0),shape=s=>s.split('').join('-');
+const names=['Left wing','Left half-space','Centre','Right half-space','Right wing'];
+let side='us';
+const agg=(ms,k)=>({breaks:names.map((_,i)=>sum(ms,m=>m[k].breaks[i])),led:names.map((_,i)=>sum(ms,m=>m[k].led[i])),xg:sum(ms,m=>m[k].xg),chances:sum(ms,m=>m[k].chances),taken:sum(ms,m=>m[k].taken)});
+const all={us:agg(M,'us'),them:agg(M,'them')},tot=a=>a.reduce((x,y)=>x+y,0);
+const r=tot(all.us.breaks)/tot(all.them.breaks);
+$('title').textContent=`Leverkusen got past the back line ${r.toFixed(1)} times as often as their opponents`;
+$('lede').textContent=`All ${M.length} league matches of the 2023/24 Bundesliga season: ${sum(M,m=>m.gf>m.ga)} wins, ${sum(M,m=>m.gf==m.ga)} draws, ${sum(M,m=>m.gf<m.ga)} defeats, ${sum(M,m=>m.gf)} goals scored and ${sum(M,m=>m.ga)} conceded. Position data works for ${M.filter(m=>m.tracked).length} of them. Leverkusen also had far more of the ball in these areas, so part of that lead is volume.`;
+const opps=[...new Set(M.map(m=>m.opp))].sort((a,b)=>a.localeCompare(b,'de'));
+$('pick').innerHTML='<option value="all">Whole season</option><option value="home">Home</option><option value="away">Away</option><option value="h1">Weeks 1 to 17</option><option value="h2">Weeks 18 to 34</option><optgroup label="Opponent">'+opps.map((o,i)=>`<option value="${i}">${esc(o)}</option>`).join('')+'</optgroup>';
+const chosen=()=>{const v=$('pick').value;return M.filter(m=>v=='all'||(v=='home'?m.home:v=='away'?!m.home:v=='h1'?m.week<18:v=='h2'?m.week>17:m.opp==opps[v]))};
+function pitch(a){
+ // Attacking half seen from behind the attack: 68 m wide, goal at the top.
+ const n=tot(a.breaks)||1,mx=Math.max(...a.breaks,1),col=`var(--${side})`,w=13.6;let s='';
+ a.breaks.forEach((b,i)=>{const h=b/mx*30,x=i*w+w/2,y=44-h,rate=b?a.led[i]/b:0;
+  s+=`<g><title>${names[i]}: ${b} breaks, ${a.led[i]} led to a shot</title><rect x="${i*w}" y="0" width="${w}" height="52.5" fill="transparent"/>`+(b?`<path d="M${x-2.6} 44V${y+3}h-2.2L${x} ${y-1.5}l4.8 4.5h-2.2V44z" fill="${col}"/>`:'')+
+  `<text x="${x}" y="48" font-size="2.9" font-weight="600" text-anchor="middle">${b} (${pc(b/n)})</text><text x="${x}" y="51.4" font-size="2.3" text-anchor="middle">${b?pc(rate)+' shots':'none'}</text><text x="${x}" y="57" font-size="2.2" text-anchor="middle">${names[i]}</text></g>`});
+ const l='fill="none" stroke="var(--rule)" stroke-width=".35"';
+ $('pitch').innerHTML=`<svg viewBox="-.5 -3 69 62" role="img" aria-label="Breaks past the back line by lane"><rect x="0" y="0" width="68" height="52.5" fill="var(--pitch)"/><g ${l}><rect x="0" y="0" width="68" height="52.5"/><rect x="13.84" y="0" width="40.32" height="16.5"/><rect x="24.84" y="0" width="18.32" height="5.5"/><rect x="30.34" y="-2" width="7.32" height="2"/><path d="M26.7 16.5a9.15 9.15 0 0 0 14.6 0"/>${[1,2,3,4].map(i=>`<path d="M${i*w} 0V52.5" stroke-dasharray="1 1"/>`).join('')}</g>${s}</svg>`;
+}
+function draw(){
+ const ms=chosen(),a=agg(ms,side),n=tot(a.breaks),led=tot(a.led),who=side=='us'?'Leverkusen':'Opponents',g=ms.length,k=ms.filter(m=>m.tracked).length;
+ pitch(a);
+ const wide=n?(a.breaks[0]+a.breaks[4])/n:0,L=a.breaks[0]+a.breaks[1],R=a.breaks[3]+a.breaks[4];
+ $('where').textContent=!n?'No position data for these matches':Math.abs(L-R)/n<.05?`${who} got through evenly on both sides`:`${who} got through more on ${side=='us'?'their':'the attacking'} ${L>R?'left':'right'}`;
+ $('read').textContent=`Arrow height is the number of breaks in each lane, seen from behind the attack. The lower figure is how many led to a shot. ${n?pc(wide)+' came down the wings.':''} ${!n?'':a.breaks[2]>=20?`Breaks through the centre led to a shot ${pc(a.led[2]/a.breaks[2])} of the time.`:'Too few came through the centre to give a reliable shot rate.'}`;
+ const f=[[k?(n/k).toFixed(1):'-',`breaks per match (${k} of ${g} matches have position data)`],[n?pc(led/n):'-',`led to a shot (${led} of ${n})`],[(a.xg/g).toFixed(2),'expected goals per match'],[a.chances?pc(a.taken/a.chances):'-',`of open forward passes played (${a.taken} of ${a.chances})`]];
+ $('figs').innerHTML=f.map(x=>`<div class="fig"><b>${x[0]}</b><span>${x[1]}</span></div>`).join('');
+ for(const k of['us','them'])$('b-'+k).setAttribute('aria-pressed',k==side);
+ $('rows').innerHTML=ms.map(m=>`<tr><td>${m.week}</td><td>${esc(m.opp)} (${m.home?'home':'away'})</td><td>${m.gf} : ${m.ga}</td><td>${m.us.xg.toFixed(1)} : ${m.them.xg.toFixed(1)}</td><td>${m.tracked?tot(m.us.breaks):'no data'}</td><td>${m.tracked?tot(m.them.breaks):'no data'}</td><td>${shape(m.shape)}</td></tr>`).join('');
+}
+const bars=(id,rows,mx)=>$(id).innerHTML=rows.map(x=>`<div class="row"><span>${esc(x[0])}</span><div class="track"><i style="width:${x[1]/mx*100}%"></i></div><span>${x[2]}</span></div>`).join('');
+bars('players',D.passers.map(p=>[p[0],p[2]/p[1],`${pc(p[2]/p[1])} (${p[2]}/${p[1]})`]),Math.max(...D.passers.map(p=>p[2]/p[1])));
+bars('forms',D.formations.map(f=>[shape(f[0]),f[1],f[1]<.01?'<1%':pc(f[1])]),D.formations[0][1]);
+const G=D.gap,pt=x=>(x*100).toFixed(1),line=(g,w)=>`${w}, ${pt(g.rate_open)}% of moments with a gap of 10 to 25 m between neighbouring defenders were followed by a shot, against ${pt(g.rate_closed)}% without one (difference ${pt(g.diff)} points, 95% interval ${pt(g.lo)} to ${pt(g.hi)}).`;
+$('gap').textContent=`Big gaps in the back line look like the obvious weak spot, but they weren't. ${line(G.us,'When Leverkusen attacked')} ${line(G.them,'When they defended')} Teams defending near their own goal stand closer together and also face more shots, which is a likely reason. That is why this report counts breaks and not gaps.`;
+$('pick').onchange=draw;$('b-us').onclick=()=>{side='us';draw()};$('b-them').onclick=()=>{side='them';draw()};draw();
+}</script></body></html>
