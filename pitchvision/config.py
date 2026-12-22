@@ -18,6 +18,9 @@ ROLE_NAMES = {
 # (12000 x 7000 cm), so homography targets line up with the keypoint model.
 PITCH_LENGTH = 120.0
 PITCH_WIDTH = 70.0
+# Penalty area from Law 1: 16.5 m past each post (7.32 m goal) and into the field.
+PENALTY_BOX_LENGTH = 16.5
+PENALTY_BOX_WIDTH = 40.32
 
 # Team colors as BGR for OpenCV, plus hex for the web app.
 TEAM_HEX = {0: "#00BFFF", 1: "#FF1493"}

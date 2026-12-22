@@ -27,7 +27,8 @@ def pitch_shapes():
          dict(type="line", x0=L / 2, y0=0, x1=L / 2, y1=W, line=line),
          dict(type="circle", x0=L / 2 - 9.15, y0=W / 2 - 9.15, x1=L / 2 + 9.15, y1=W / 2 + 9.15, line=line)]
     for x0, sgn in ((0, 1), (L, -1)):
-        s.append(dict(type="rect", x0=x0, y0=(W - 41) / 2, x1=x0 + sgn * 20.15, y1=(W + 41) / 2, line=line))
+        s.append(dict(type="rect", x0=x0, y0=(W - C.PENALTY_BOX_WIDTH) / 2,
+                      x1=x0 + sgn * C.PENALTY_BOX_LENGTH, y1=(W + C.PENALTY_BOX_WIDTH) / 2, line=line))
         s.append(dict(type="rect", x0=x0, y0=(W - 18.32) / 2, x1=x0 + sgn * 5.5, y1=(W + 18.32) / 2, line=line))
     return s
 

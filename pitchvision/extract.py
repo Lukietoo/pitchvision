@@ -30,7 +30,12 @@ def _pitch_vertices_m() -> np.ndarray:
     if PITCH_VERTICES_M is None:
         from sports.configs.soccer import SoccerPitchConfiguration
 
-        PITCH_VERTICES_M = np.array(SoccerPitchConfiguration().vertices, dtype=np.float32) / 100.0
+        # Set explicitly: sports defaults to a 41.00 x 20.15 m box (roboflow/sports#93).
+        pitch = SoccerPitchConfiguration(
+            penalty_box_width=round(C.PENALTY_BOX_WIDTH * 100),
+            penalty_box_length=round(C.PENALTY_BOX_LENGTH * 100),
+        )
+        PITCH_VERTICES_M = np.array(pitch.vertices, dtype=np.float32) / 100.0
     return PITCH_VERTICES_M
 
 

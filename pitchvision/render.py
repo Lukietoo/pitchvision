@@ -64,7 +64,8 @@ def draw_pitch(scale=SCALE, pad=PAD) -> np.ndarray:
     for side in (0, 1):
         x0 = 0 if side == 0 else L
         sgn = 1 if side == 0 else -1
-        cv2.rectangle(img, p(x0, (Wd - 41) / 2), p(x0 + sgn * 20.15, (Wd + 41) / 2), LINE, t)
+        cv2.rectangle(img, p(x0, (Wd - C.PENALTY_BOX_WIDTH) / 2),
+                      p(x0 + sgn * C.PENALTY_BOX_LENGTH, (Wd + C.PENALTY_BOX_WIDTH) / 2), LINE, t)
         cv2.rectangle(img, p(x0, (Wd - 18.32) / 2), p(x0 + sgn * 5.5, (Wd + 18.32) / 2), LINE, t)
         cv2.circle(img, p(x0 + sgn * 11, Wd / 2), t + 1, LINE, -1)
         cv2.rectangle(img, p(x0 - sgn * 1.5, (Wd - 7.32) / 2), p(x0, (Wd + 7.32) / 2), LINE, t)

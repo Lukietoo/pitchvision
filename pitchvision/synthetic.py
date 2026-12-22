@@ -67,10 +67,11 @@ def _draw_frame(Hc, people, ball_xy) -> np.ndarray:
     for i in range(0, 120, 10):
         quad = _proj(Hc, [[i, 0], [i + 5, 0], [i + 5, 70], [i, 70]]).astype(np.int32)
         cv2.fillPoly(img, [quad], (66, 140, 76))
+    bx, y0, y1 = C.PENALTY_BOX_LENGTH, 35 - C.PENALTY_BOX_WIDTH / 2, 35 + C.PENALTY_BOX_WIDTH / 2
     lines = [[(0, 0), (120, 0)], [(0, 70), (120, 70)], [(0, 0), (0, 70)], [(120, 0), (120, 70)],
              [(60, 0), (60, 70)],
-             [(0, 14.5), (20.15, 14.5)], [(20.15, 14.5), (20.15, 55.5)], [(0, 55.5), (20.15, 55.5)],
-             [(120, 14.5), (99.85, 14.5)], [(99.85, 14.5), (99.85, 55.5)], [(120, 55.5), (99.85, 55.5)]]
+             [(0, y0), (bx, y0)], [(bx, y0), (bx, y1)], [(0, y1), (bx, y1)],
+             [(120, y0), (120 - bx, y0)], [(120 - bx, y0), (120 - bx, y1)], [(120, y1), (120 - bx, y1)]]
     for a, b in lines:
         pts = np.linspace(a, b, 40)
         cv2.polylines(img, [_proj(Hc, pts).astype(np.int32)], False, (235, 235, 235), 2, cv2.LINE_AA)
