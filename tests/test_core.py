@@ -171,3 +171,11 @@ def test_field_style_renders(tmp_path):
     analyze.analyze(run, window_s=4)
     out = Field(run).render(tmp_path / "field.mp4", 100, 110)
     assert out.exists() and out.stat().st_size > 0
+
+
+def test_homography_targets_use_law_1_penalty_area():
+    pytest.importorskip("sports")
+    from pitchvision.extract import _pitch_vertices_m
+
+    near_corner = _pitch_vertices_m()[12]  # keypoint 13: left box, near side
+    assert near_corner == pytest.approx([16.5, 35 + 40.32 / 2], abs=1e-3)
