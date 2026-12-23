@@ -28,7 +28,7 @@ These are raw pipeline outputs with no hand labels to score them against, so tre
 
 ## Season scouting
 
-The video pipeline covers seconds of a match. `scout` asks similar tactical questions over a season, using StatsBomb open data (not video): [the report](docs/leverkusen_scouting.html) covers Bayer Leverkusen's unbeaten 2023/24 Bundesliga season.
+The video pipeline covers seconds of a match. `scout` asks similar tactical questions over a season, using StatsBomb open data (not video): [the report](https://luketo.dev/pitchvision-report) covers Bayer Leverkusen's unbeaten 2023/24 Bundesliga season.
 
 ```bash
 python -m pitchvision scout    # downloads about 390 MB once, then writes runs/scout/leverkusen.html
