@@ -35,9 +35,9 @@ Tracking 30 seconds takes about 15 minutes on a Colab T4 and much longer on a CP
 
 ## What doesn't work well
 
-- The video part has only been run on three 30-second clips, with no hand labels to score it against.
+- The video part has only been run on three 30-second clips, and only the team labels have been checked by hand. The team fix was tuned on those same clips, so expect more mistakes on new footage.
 - Formation labels are the weakest part. The camera rarely shows everyone, so 5-3-2 and 3-4-3 get mixed up.
-- Track IDs can swap when players cross, and some players end up on the wrong team.
+- Track IDs can swap when players cross. `analyze` corrects the team when that happens, but it needs the source video and two kits with clearly different colours.
 - A clip that spans half time will get the attack direction wrong.
 
 How each step works, and the numbers from each clip, are in [docs/notes.md](docs/notes.md).

@@ -15,10 +15,12 @@ Run on the first 30 s of the three [roboflow/sports](https://github.com/roboflow
 | Clip | Possession (A / B) | Formations (A / B) | Passes (A / B) | Turnovers |
 | --- | --- | --- | --- | --- |
 | `0bfacc_0` | 0% / 100% | 4-4-2 / 3-4-3 | 0 / 10 | 1 |
-| `2e57b9_0` | 76% / 24% | 4-2-3-1 / 5-3-2 | 3 / 1 | 3 |
+| `2e57b9_0` | 84% / 16% | 4-2-3-1 / 4-1-4-1 | 4 / 0 | 3 |
 | `08fd33_0` | 38% / 62% | 5-3-2 / 3-4-3 | 4 / 5 | 3 |
 
-These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The formation labels are the shakiest part (see Limitations).
+These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The tracks were extracted before the penalty area size was corrected to 16.5 m, so positions near the boxes are slightly off. The formation labels are the shakiest part (see Limitations).
+
+Team labels are the one part checked by hand, on 51,260 player boxes from these clips (`python scripts/eval_teams.py`). The wrong team dropped from 1.41% of boxes to 0.08% once `analyze` started checking shirt colours. The rules were tuned on the same clips, so this is not a held-out score.
 
 ![Still frame, field style](field_still.jpg)
 
@@ -44,7 +46,7 @@ Data source: StatsBomb. Raw data is not included here because its user agreement
 | Output | How |
 | --- | --- |
 | Player, keeper, referee and ball tracks | Pretrained YOLO models from [roboflow/sports](https://github.com/roboflow/sports), ByteTrack via [supervision](https://github.com/roboflow/supervision), ball detection on 640 px tiles |
-| Team assignment | SigLIP embeddings of jersey crops, UMAP, KMeans (2 clusters), then a majority vote per track |
+| Team assignment | SigLIP embeddings of jersey crops, UMAP, KMeans (2 clusters), then a vote per track. A track is cut where shirt colour and team label both change for good, which happens when two players swap IDs |
 | Pitch coordinates in metres | 32 pitch keypoints per frame, RANSAC homography, bottom-center of each box projected onto a 120 x 70 m pitch |
 | Distance, top speed, heatmaps | Smoothed tracks; speeds over 36 km/h are treated as tracker jumps |
 | Possession, passes, turnovers | Ball owner = nearest player within 2 m, held for at least 3 frames; owner changes inside a team are passes |
@@ -69,7 +71,8 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 | Module | Role |
 | --- | --- |
 | `pitchvision/extract.py` | Video to raw tracks with image boxes and pitch positions (GPU) |
-| `pitchvision/tracks.py` | Team vote, smoothing, ball gap interpolation |
+| `pitchvision/teams.py` | Shirt colours, fixing teams after ID swaps |
+| `pitchvision/tracks.py` | Smoothing, ball gap interpolation |
 | `pitchvision/stats.py` | Distance, speed, heatmaps, possession, passes, team shape |
 | `pitchvision/formations.py` | Template matching, roles, shape transitions |
 | `pitchvision/pitch_control.py` | Vectorised pitch control on a 48 x 28 grid |
@@ -84,7 +87,7 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 ## Limitations
 
 - Broadcast cameras rarely show all 20 outfield players. A frame only counts toward a team's formation when at least 8 of its outfielders are visible, so tight camera shots give no label.
-- Track IDs are tracker IDs, not jersey numbers, and they can swap when players cross.
+- Track IDs are tracker IDs, not jersey numbers, and they can swap when players cross. The team is corrected afterwards only if the source video is there and the kits differ clearly in colour.
 - Attack direction is inferred per clip (the deeper team defends the left goal), so a clip that spans half time will be wrong.
 - Pitch control ignores player velocity limits beyond a simple max speed and treats every player the same.
 - Formation labels on a 30 s broadcast clip are noisy. The camera shows part of the pitch, so the matcher often sees 8 or 9 outfielders, and neighbouring templates (5-3-2 vs 3-4-3, for example) can swap between windows.
