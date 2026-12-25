@@ -8,11 +8,13 @@ Writes <run>/tracks.parquet, possession.parquet, events.parquet,
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pandas as pd
 
-from . import formations, phases, stats, tracks
+from . import config as C
+from . import formations, phases, stats, teams, tracks
 
 
 def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -> dict:
@@ -21,6 +23,13 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
     fps = float(meta["fps"])
 
     raw = pd.read_parquet(run / "tracks_raw.parquet")
+    places = (Path(meta.get("video", "")), run / "video.mp4", run / meta.get("source", ""))
+    video = next((p for p in places if p.is_file()), None)
+    if video and set(C.BOX_COLUMNS) <= set(raw.columns):
+        raw = teams.correct(raw, teams.shirt_colors(video, raw), fps)
+    else:
+        print("Source video not found: skipping the shirt colour check, so team labels may be less accurate.",
+              file=sys.stderr)
     df = tracks.clean(raw, fps)
     if df.empty:
         raise RuntimeError("No detections had a pitch position. Check that the clip is a wide "
