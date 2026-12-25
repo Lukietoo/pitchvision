@@ -126,10 +126,10 @@ class Field(Playbook):
     # --- layers ---
 
     def paint_control(self, img, Hm, fi, boxes):
-        pc = pitch_control.frame_control(self.df, fi, self.fps, nx=120, ny=70)  # 1 m cells
+        pc = pitch_control.frame_control(self.df, fi, self.fps, nx=int(C.PITCH_LENGTH), ny=int(C.PITCH_WIDTH))  # 1 m cells
         c0 = np.array(C.TEAM_BGR[0], np.float32)
         c1 = np.array(C.TEAM_BGR[1], np.float32)
-        p = pc.T[..., None].astype(np.float32)  # (70, 120, 1)
+        p = pc.T[..., None].astype(np.float32)  # (width, length, 1)
         color = (p * c0 + (1 - p) * c1).astype(np.uint8)
         alpha = ((np.abs(p - 0.5) * 2) ** 0.8 * 0.32).astype(np.float32)
         # Grid cell (i, j) covers pitch metres [i, i+1) x [j, j+1): sample at centres.
@@ -194,10 +194,10 @@ class Field(Playbook):
             for a, b in zip(lines["M"][:-1], lines["M"][1:]):
                 self.line_on_field(img, Hm, a, b, kit, 2)
         # Last line: 2nd deepest outfielder, across the pitch.
-        depth = xy[:, 0] if direction > 0 else 120 - xy[:, 0]
+        depth = xy[:, 0] if direction > 0 else C.PITCH_LENGTH - xy[:, 0]
         if len(depth) >= 2:
             lx = float(np.sort(xy[:, 0])[1] if direction > 0 else np.sort(xy[:, 0])[-2])
-            self.line_on_field(img, Hm, (lx, 0.5), (lx, 69.5), (255, 255, 255), 2, dashed=True)
+            self.line_on_field(img, Hm, (lx, 0.5), (lx, C.PITCH_WIDTH - 0.5), (255, 255, 255), 2, dashed=True)
             self.label_on_field(img, Hm, (lx, 3.5), f"LAST LINE {float(np.sort(depth)[1]):.0f} m", (255, 255, 255), 0.5)
         # Space between defence and midfield.
         if "D" in lines and "M" in lines:

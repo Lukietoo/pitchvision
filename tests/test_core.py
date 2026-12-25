@@ -4,6 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from pitchvision import config as C
 from pitchvision import analyze, formations, pitch_control, stats, synthetic, tracks
 from pitchvision.formations import TEMPLATES
 
@@ -21,7 +22,7 @@ def test_match_on_visible_subset():
 
 
 def test_team_frame_flip():
-    xy = np.array([[0.0, 0.0], [120.0, 70.0]])
+    xy = np.array([[0.0, 0.0], [C.PITCH_LENGTH, C.PITCH_WIDTH]])
     assert np.allclose(formations.to_team_frame(xy, -1), [[1, 1], [0, 0]])
 
 
@@ -173,9 +174,19 @@ def test_field_style_renders(tmp_path):
     assert out.exists() and out.stat().st_size > 0
 
 
-def test_homography_targets_use_law_1_penalty_area():
+def test_homography_targets_use_real_pitch_size():
     pytest.importorskip("sports")
     from pitchvision.extract import _pitch_vertices_m
 
     near_corner = _pitch_vertices_m()[12]  # keypoint 13: left box, near side
-    assert near_corner == pytest.approx([16.5, 35 + 40.32 / 2], abs=1e-3)
+    assert _pitch_vertices_m().max(axis=0) == pytest.approx([105, 68])
+    assert near_corner == pytest.approx([16.5, 34 + 40.32 / 2], abs=1e-3)
+
+
+def test_analyze_rejects_tracks_from_another_pitch_size(tmp_path):
+    run = synthetic.generate(tmp_path / "run", seconds=2, video=False)
+    meta = json.loads((run / "meta.json").read_text())
+    del meta["pitch_m"]  # runs made before the pitch was 105 x 68
+    (run / "meta.json").write_text(json.dumps(meta))
+    with pytest.raises(RuntimeError, match="Run `extract`"):
+        analyze.analyze(run)

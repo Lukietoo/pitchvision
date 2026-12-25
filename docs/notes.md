@@ -14,13 +14,23 @@ Run on the first 30 s of the three [roboflow/sports](https://github.com/roboflow
 
 | Clip | Possession (A / B) | Formations (A / B) | Passes (A / B) | Turnovers |
 | --- | --- | --- | --- | --- |
-| `0bfacc_0` | 0% / 100% | 4-4-2 / 3-4-3 | 0 / 10 | 1 |
+| `0bfacc_0` | 0% / 100% | 5-3-2 / 3-4-3 | 0 / 10 | 1 |
 | `2e57b9_0` | 84% / 16% | 4-2-3-1 / 4-1-4-1 | 4 / 0 | 3 |
-| `08fd33_0` | 38% / 62% | 5-3-2 / 3-4-3 | 4 / 5 | 3 |
+| `08fd33_0` | 38% / 62% | 3-4-3 / 3-4-3 | 4 / 5 | 3 |
 
-These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The tracks were extracted before the penalty area size was corrected to 16.5 m, so positions near the boxes are slightly off. The formation labels are the shakiest part (see Limitations).
+These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The formation labels are the shakiest part (see Limitations).
 
 Team labels are the one part checked by hand, on 51,260 player boxes from these clips (`python scripts/eval_teams.py`). The wrong team dropped from 1.41% of boxes to 0.08% once `analyze` started checking shirt colours. The rules were tuned on the same clips, so this is not a held-out score.
+
+**Pitch size matters.** The keypoints are mapped onto a 105 x 68 m pitch. Hiding one visible pitch keypoint at a time and predicting it from the others, on every tenth frame, gives this typical (median) miss:
+
+| Clip | 120 x 70 m, 20.15 m box (sports default) | 120 x 70 m, 16.5 m box | 105 x 68 m, 16.5 m box |
+| --- | --- | --- | --- |
+| `0bfacc_0` | 1.20 m | 2.39 m | 0.69 m |
+| `2e57b9_0` | 1.28 m | 1.97 m | 0.60 m |
+| `08fd33_0` | 1.58 m | 2.14 m | 0.90 m |
+
+Correcting only the box made it worse, because the box no longer matched the oversized pitch. 105 x 68 m is the common professional size, not a measurement of these stadiums.
 
 ![Still frame, field style](field_still.jpg)
 
@@ -47,7 +57,7 @@ Data source: StatsBomb. Raw data is not included here because its user agreement
 | --- | --- |
 | Player, keeper, referee and ball tracks | Pretrained YOLO models from [roboflow/sports](https://github.com/roboflow/sports), ByteTrack via [supervision](https://github.com/roboflow/supervision), ball detection on 640 px tiles |
 | Team assignment | SigLIP embeddings of jersey crops, UMAP, KMeans (2 clusters), then a vote per track. A track is cut where shirt colour and team label both change for good, which happens when two players swap IDs |
-| Pitch coordinates in metres | 32 pitch keypoints per frame, RANSAC homography, bottom-center of each box projected onto a 120 x 70 m pitch |
+| Pitch coordinates in metres | 32 pitch keypoints per frame, RANSAC homography, bottom-center of each box projected onto a 105 x 68 m pitch |
 | Distance, top speed, heatmaps | Smoothed tracks; speeds over 36 km/h are treated as tracker jumps |
 | Possession, passes, turnovers | Ball owner = nearest player within 2 m, held for at least 3 frames; owner changes inside a team are passes |
 | Formations | Every 0.2 s, the visible outfielders' shape is normalised and matched with the Hungarian algorithm against 8 templates (4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1, 3-5-2, 3-4-3, 5-3-2, 4-5-1); each 10 s window takes the most common label, split into in and out of possession |

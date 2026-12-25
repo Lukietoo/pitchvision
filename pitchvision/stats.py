@@ -4,6 +4,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from . import config as C
+
 MAX_SPEED_KMH = 36.0  # anything faster is a tracker jump
 
 
@@ -38,14 +40,14 @@ def player_summary(df: pd.DataFrame, fps: float) -> pd.DataFrame:
 
 def heatmap(df: pd.DataFrame, bins=(24, 14), team: int | None = None,
             track_id: int | None = None) -> np.ndarray:
-    """2D histogram of positions on a 120 x 70 m pitch; shape (bins_x, bins_y)."""
+    """2D histogram of positions on the pitch; shape (bins_x, bins_y)."""
     m = df["role"].isin(["player", "goalkeeper"])
     if team is not None:
         m &= df["team"] == team
     if track_id is not None:
         m &= df["track_id"] == track_id
     h, _, _ = np.histogram2d(df.loc[m, "x"], df.loc[m, "y"], bins=bins,
-                             range=[[0, 120], [0, 70]])
+                             range=[[0, C.PITCH_LENGTH], [0, C.PITCH_WIDTH]])
     return h
 
 

@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from . import config as C
 from . import tracks
 
 COLOR = ["shirt_l", "shirt_a", "shirt_b"]
@@ -165,5 +166,5 @@ def correct(raw: pd.DataFrame, colors: pd.DataFrame, fps: float) -> pd.DataFrame
     left = {d: t for t, d in tracks.attack_direction(df[df["role"] == "player"]).items()}
     for tid, g in df[df["role"] == "goalkeeper"].groupby("track_id"):
         if g["x"].notna().any():
-            df.loc[g.index, "team"] = left[1] if g["x"].mean() < 60 else left[-1]
+            df.loc[g.index, "team"] = left[1] if g["x"].mean() < C.PITCH_LENGTH / 2 else left[-1]
     return df.drop(columns=COLOR).astype({"track_id": int, "team": int})

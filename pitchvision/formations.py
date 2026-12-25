@@ -12,6 +12,8 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import linear_sum_assignment
 
+from . import config as C
+
 # Templates: (depth 0 = own goal .. 1 = opponent goal, width 0..1, role, line)
 # line: D = defence, M = midfield, F = forward. Used to draw unit lines.
 _T = {
@@ -106,7 +108,7 @@ def match(points: np.ndarray) -> dict:
     }
 
 
-def to_team_frame(xy: np.ndarray, direction: int, length=120.0, width=70.0) -> np.ndarray:
+def to_team_frame(xy: np.ndarray, direction: int, length=C.PITCH_LENGTH, width=C.PITCH_WIDTH) -> np.ndarray:
     """Pitch metres -> (depth, width) in 0..1 with the team attacking +depth."""
     x, y = xy[:, 0] / length, xy[:, 1] / width
     if direction < 0:

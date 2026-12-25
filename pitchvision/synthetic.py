@@ -23,14 +23,15 @@ from .formations import TEMPLATES
 def _place(template: str, direction: int, shift: float) -> np.ndarray:
     """Template (depth, width) -> pitch metres for a team attacking `direction`."""
     t = TEMPLATES[template]
-    x = 18 + t[:, 0] * 60 + shift
-    y = 6 + t[:, 1] * 58
+    x = L * (0.15 + t[:, 0] * 0.5) + shift
+    y = W * (0.086 + t[:, 1] * 0.829)
     if direction < 0:
         x, y = C.PITCH_LENGTH - x, C.PITCH_WIDTH - y
     return np.column_stack([x, y])
 
 
 IMG_W, IMG_H = 1280, 720
+L, W = C.PITCH_LENGTH, C.PITCH_WIDTH
 
 
 def camera(center_x: float) -> np.ndarray:
@@ -38,7 +39,7 @@ def camera(center_x: float) -> np.ndarray:
     import cv2
 
     x0, x1 = center_x - 30, center_x + 30
-    src = np.float32([[x0, 0], [x1, 0], [x1, 70], [x0, 70]])
+    src = np.float32([[x0, 0], [x1, 0], [x1, W], [x0, W]])
     dst = np.float32([[230, 110], [1050, 110], [1480, 760], [-200, 760]])
     return cv2.getPerspectiveTransform(src, dst)
 
@@ -64,19 +65,19 @@ def _draw_frame(Hc, people, ball_xy) -> np.ndarray:
 
     img = np.full((IMG_H, IMG_W, 3), (60, 130, 70), np.uint8)
     # Mowing stripes and pitch lines, projected through the camera.
-    for i in range(0, 120, 10):
-        quad = _proj(Hc, [[i, 0], [i + 5, 0], [i + 5, 70], [i, 70]]).astype(np.int32)
+    for i in range(0, int(L), 10):
+        quad = _proj(Hc, [[i, 0], [i + 5, 0], [i + 5, W], [i, W]]).astype(np.int32)
         cv2.fillPoly(img, [quad], (66, 140, 76))
-    bx, y0, y1 = C.PENALTY_BOX_LENGTH, 35 - C.PENALTY_BOX_WIDTH / 2, 35 + C.PENALTY_BOX_WIDTH / 2
-    lines = [[(0, 0), (120, 0)], [(0, 70), (120, 70)], [(0, 0), (0, 70)], [(120, 0), (120, 70)],
-             [(60, 0), (60, 70)],
+    bx, y0, y1 = C.PENALTY_BOX_LENGTH, W / 2 - C.PENALTY_BOX_WIDTH / 2, W / 2 + C.PENALTY_BOX_WIDTH / 2
+    lines = [[(0, 0), (L, 0)], [(0, W), (L, W)], [(0, 0), (0, W)], [(L, 0), (L, W)],
+             [(L / 2, 0), (L / 2, W)],
              [(0, y0), (bx, y0)], [(bx, y0), (bx, y1)], [(0, y1), (bx, y1)],
-             [(120, y0), (120 - bx, y0)], [(120 - bx, y0), (120 - bx, y1)], [(120, y1), (120 - bx, y1)]]
+             [(L, y0), (L - bx, y0)], [(L - bx, y0), (L - bx, y1)], [(L, y1), (L - bx, y1)]]
     for a, b in lines:
         pts = np.linspace(a, b, 40)
         cv2.polylines(img, [_proj(Hc, pts).astype(np.int32)], False, (235, 235, 235), 2, cv2.LINE_AA)
-    circle = np.column_stack([60 + 9.15 * np.cos(np.linspace(0, 2 * np.pi, 80)),
-                              35 + 9.15 * np.sin(np.linspace(0, 2 * np.pi, 80))])
+    circle = np.column_stack([L / 2 + 9.15 * np.cos(np.linspace(0, 2 * np.pi, 80)),
+                              W / 2 + 9.15 * np.sin(np.linspace(0, 2 * np.pi, 80))])
     cv2.polylines(img, [_proj(Hc, circle).astype(np.int32)], True, (235, 235, 235), 2, cv2.LINE_AA)
     # People, far to near so nearer players draw on top.
     for (x1, y1, x2, y2), color in sorted(people, key=lambda p: p[0][3]):
@@ -100,7 +101,7 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
     rng = np.random.default_rng(seed)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    cam_x = 60.0
+    cam_x = L / 2
     writer = None
     if video:
         writer = cv2.VideoWriter(str(out / "video.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), fps,
@@ -118,9 +119,9 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
     for f in range(n):
         t = f / fps
         # Team blocks slide with the ball's x (possession pushes up).
-        bx = ball[0] if ball is not None else 60.0
+        bx = ball[0] if ball is not None else L / 2
         for team, direction in ((0, 1), (1, -1)):
-            target = (bx - 60) * 0.35 + (6 if team == holder_team else -6) * direction
+            target = (bx - L / 2) * 0.35 + (6 if team == holder_team else -6) * direction
             block[team] += (target - block[team]) * 0.02
             wander[team] += rng.normal(0, 0.05, (10, 2))
             wander[team] *= 0.98
@@ -154,7 +155,7 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
                 hold_left = int(fps * rng.uniform(1.0, 2.0))
 
         # Camera pans smoothly after the ball.
-        cam_x += (np.clip(ball[0], 30, 90) - cam_x) * 0.05
+        cam_x += (np.clip(ball[0], 30, L - 30) - cam_x) * 0.05
         Hc = camera(cam_x)
         drawn = []
 
@@ -171,7 +172,7 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
                 emit(1 + team * 20 + i, "player", lab, x, y, TEAM_BGR[team])
         for team, gx in ((0, 4.0), (1, C.PITCH_LENGTH - 4.0)):
             emit(11 + team * 20, "goalkeeper", team, gx + rng.normal(0, .3),
-                 35 + (ball[1] - 35) * 0.15, (40, 200, 40))
+                 W / 2 + (ball[1] - W / 2) * 0.15, (40, 200, 40))
         emit(99, "referee", -1, ball[0] - 8, ball[1] + 6, (20, 20, 20))
         bu, bv = _proj(Hc, [ball])[0]
         if rng.random() > 0.08 and 0 <= bu < IMG_W and 0 <= bv < IMG_H:  # detector misses ~8%
@@ -186,6 +187,7 @@ def generate(out_dir: str | Path, seconds: float = 60, fps: float = 25, seed: in
     df.to_parquet(out / "tracks_raw.parquet", index=False)
     meta = {"source": "synthetic", "synthetic": True, "fps": fps, "n_frames": n,
             "width": IMG_W, "height": IMG_H, "true_shapes": list(shapes),
+            "pitch_m": [C.PITCH_LENGTH, C.PITCH_WIDTH],
             "video": str((out / "video.mp4").resolve()) if video else None}
     (out / "meta.json").write_text(json.dumps(meta, indent=2))
     return out

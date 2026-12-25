@@ -14,10 +14,11 @@ ROLE_NAMES = {
     REFEREE_CLASS_ID: "referee",
 }
 
-# Pitch size in metres. Matches sports.configs.soccer.SoccerPitchConfiguration
-# (12000 x 7000 cm), so homography targets line up with the keypoint model.
-PITCH_LENGTH = 120.0
-PITCH_WIDTH = 70.0
+# Pitch size in metres: the 105 x 68 m most professional pitches use. The boxes
+# and circle below have fixed sizes in Law 1, so the pitch must be realistic too
+# or the homography targets contradict each other. (sports defaults to 120 x 70.)
+PITCH_LENGTH = 105.0
+PITCH_WIDTH = 68.0
 # Penalty area from Law 1: 16.5 m past each post (7.32 m goal) and into the field.
 PENALTY_BOX_LENGTH = 16.5
 PENALTY_BOX_WIDTH = 40.32
@@ -45,8 +46,8 @@ TRACK_COLUMNS = [
     "track_id",  # int, tracker id (-1 for the ball)
     "role",      # str: player | goalkeeper | referee | ball
     "team",      # int: 0 or 1, -1 for referee and ball
-    "x",         # float, metres along the pitch length (0..120)
-    "y",         # float, metres across the pitch width (0..70)
+    "x",         # float, metres along the pitch length (0..105)
+    "y",         # float, metres across the pitch width (0..68)
 ]
 
 # Image-space box per detection (pixels in the source video), kept so the

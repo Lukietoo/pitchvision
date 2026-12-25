@@ -77,7 +77,7 @@ class Playbook(Showcase):
         g = rows[(rows["team"] == team) & (rows["role"] == "player")]
         xy = g[["x", "y"]].to_numpy()
         if self.directions.get(team, 1) < 0:  # rotate so every card attacks to the right
-            xy = np.column_stack([120.0 - xy[:, 0], 70.0 - xy[:, 1]])
+            xy = np.column_stack([C.PITCH_LENGTH - xy[:, 0], C.PITCH_WIDTH - xy[:, 1]])
         return F.trim(xy)
 
     # --- drawing ---

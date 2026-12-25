@@ -85,7 +85,7 @@ def boxes(raw: pd.DataFrame) -> pd.DataFrame:
 
 
 def attack_direction(df: pd.DataFrame) -> dict[int, int]:
-    """+1 if the team attacks toward x=120, -1 toward x=0.
+    """+1 if the team attacks toward x=PITCH_LENGTH, -1 toward x=0.
 
     Heuristic for a single clip: the team whose players sit deeper on the
     left (lower mean x) is assumed to defend the left goal.

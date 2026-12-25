@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import config as C
+
 REACTION_S = 0.7
 MAX_SPEED = 5.0      # m/s
 SIGMA = 0.45         # arrival time uncertainty, s
 
 
-def grid(nx: int = 48, ny: int = 28, length=120.0, width=70.0):
+def grid(nx: int = 48, ny: int = 28, length=C.PITCH_LENGTH, width=C.PITCH_WIDTH):
     xs = (np.arange(nx) + 0.5) * length / nx
     ys = (np.arange(ny) + 0.5) * width / ny
     gx, gy = np.meshgrid(xs, ys, indexing="ij")
