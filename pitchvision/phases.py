@@ -4,14 +4,14 @@ Soccer has no fixed plays, so the closest thing to a playbook is a team's
 shape (formation) plus its phase of play. The phase comes from who has
 the ball and how high the team sits, measured from its own goal line:
 
-  in possession       centroid < 45 m   build-up
-                      45 to 70 m        progression
-                      > 70 m            final third
-  out of possession   centroid > 60 m   high press
-                      42 to 60 m        mid block
-                      < 42 m            low block
+  in possession       centroid < 39 m   build-up
+                      39 to 61 m        progression
+                      > 61 m            final third
+  out of possession   centroid > 52 m   high press
+                      37 to 52 m        mid block
+                      < 37 m            low block
 
-The thresholds are heuristics on a 120 m pitch, not a standard. Broadcast
+The thresholds are heuristics on a 105 m pitch, not a standard. Broadcast
 footage only shows part of the pitch, so metrics use visible players and
 need at least `min_players` of them.
 """
@@ -20,8 +20,10 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-IN_PHASES = [("build-up", 0, 45), ("progression", 45, 70), ("final third", 70, 200)]
-OUT_PHASES = [("low block", 0, 42), ("mid block", 42, 60), ("high press", 60, 200)]
+from . import config as C
+
+IN_PHASES = [("build-up", 0, 39), ("progression", 39, 61), ("final third", 61, 200)]
+OUT_PHASES = [("low block", 0, 37), ("mid block", 37, 52), ("high press", 52, 200)]
 PHASE_ORDER = ["build-up", "progression", "final third", "high press", "mid block", "low block"]
 
 PHASE_COLUMNS = ["frame", "t", "team", "in_possession", "phase", "centroid_depth_m",
@@ -44,7 +46,7 @@ def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps:
         return pd.DataFrame(columns=PHASE_COLUMNS)
     # Depth = metres from the team's own goal line.
     dirs = p["team"].map(lambda t: directions.get(int(t), 1))
-    p["depth"] = np.where(dirs > 0, p["x"], 120.0 - p["x"])
+    p["depth"] = np.where(dirs > 0, p["x"], C.PITCH_LENGTH - p["x"])
     poss = own.set_index("frame")["possession_team"]
 
     rows = []

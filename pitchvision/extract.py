@@ -30,8 +30,10 @@ def _pitch_vertices_m() -> np.ndarray:
     if PITCH_VERTICES_M is None:
         from sports.configs.soccer import SoccerPitchConfiguration
 
-        # Set explicitly: sports defaults to a 41.00 x 20.15 m box (roboflow/sports#93).
+        # Set explicitly: sports defaults to a 120 x 70 m pitch and a 41.00 x 20.15 m box.
         pitch = SoccerPitchConfiguration(
+            length=round(C.PITCH_LENGTH * 100),
+            width=round(C.PITCH_WIDTH * 100),
             penalty_box_width=round(C.PENALTY_BOX_WIDTH * 100),
             penalty_box_length=round(C.PENALTY_BOX_LENGTH * 100),
         )
@@ -188,6 +190,7 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
         np.savez_compressed(out_dir / "homography.npz", frames=np.array(h_frames), H=np.stack(h_mats))
     meta = {"source": video.name, "video": str(video.resolve()), "fps": fps, "n_frames": n_total,
             "width": info.width, "height": info.height,
+            "pitch_m": [C.PITCH_LENGTH, C.PITCH_WIDTH],
             "frames_with_homography": n_with_h}
     (out_dir / "meta.json").write_text(json.dumps(meta, indent=2))
     return out_dir
