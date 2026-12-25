@@ -1,134 +1,51 @@
 # PitchVision
 
-Turn a soccer broadcast clip into a tactical breakdown: every player tracked and mapped onto a top-down pitch, live possession and passes, each team's formation, and a pitch control map showing who owns the space.
+PitchVision takes a soccer broadcast clip, tracks the players and the ball, and draws the tactics on the pitch: formations, gaps in the back line, and which passes are open.
 
-![Field-style analysis on a real broadcast clip](docs/demo_field.gif)
+![Tactics drawn on a real broadcast clip](docs/demo_field.gif)
 
-*Real broadcast footage, `field` style. Each team's shape and phase of play, gaps in the back line (amber), the last line (white dashes), and passing lanes from the ball carrier (green = open, grey = blocked by an opponent within 2 m). Pitch control is tinted onto the grass in each team's kit colour.*
+Amber boxes are gaps in the back line, white dashes are the last line, green lines are open passes and grey ones are blocked. The tint shows which team would reach that grass first.
 
-## Results on real footage
+There is also a [season report](https://luketo.dev/pitchvision-report) on Bayer Leverkusen's unbeaten 2023/24 league season. It uses StatsBomb event data, not video.
 
-Run on the first 30 s of the three [roboflow/sports](https://github.com/roboflow/sports) sample clips (2,250 frames at 1080p) on a Colab T4:
+## Run it
 
-| | |
-| --- | --- |
-| Frames with a pitch mapping | 2,250 / 2,250 |
-| GPU extraction speed | about 1.2 s per frame (15 min per 30 s clip) |
-| Analysis + rendering on a laptop CPU | about 1.5 min per clip |
-
-| Clip | Possession (A / B) | Formations (A / B) | Passes (A / B) | Turnovers |
-| --- | --- | --- | --- | --- |
-| `0bfacc_0` | 0% / 100% | 4-4-2 / 3-4-3 | 0 / 10 | 1 |
-| `2e57b9_0` | 76% / 24% | 4-2-3-1 / 5-3-2 | 3 / 1 | 3 |
-| `08fd33_0` | 38% / 62% | 5-3-2 / 3-4-3 | 4 / 5 | 3 |
-
-These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The formation labels are the shakiest part (see Limitations).
-
-![Still frame, field style](docs/field_still.jpg)
-
-## Season scouting
-
-The video pipeline covers seconds of a match. `scout` asks similar tactical questions over a season, using StatsBomb open data (not video): [the report](https://luketo.dev/pitchvision-report) covers Bayer Leverkusen's unbeaten 2023/24 Bundesliga season.
-
-```bash
-python -m pitchvision scout    # downloads about 390 MB once, then writes runs/scout/leverkusen.html
-```
-
-- **Data:** 34 matches and 71,583 passes and carries. Player positions can be used in 31 matches; in the other three, the published position file does not match the events.
-- **Past the back line:** Leverkusen did it 1,632 times to their opponents' 847. A quarter of theirs led to a shot within 15 s, and almost half of those through the centre did.
-- **Wide gaps did not predict shots.** Moments with a 10 to 25 m gap between neighbouring defenders led to a shot slightly less often (8.5% against 10.6%, matched on ball position). The `field` video style draws those gaps, so treat them as a description of the shape, not a sign of danger.
-- **Limits:** only players in camera view are recorded, the results are patterns and not causes, and a single opponent means at most two matches.
-
-Data source: StatsBomb. Raw data is not included here because its user agreement does not allow redistribution.
-
-<img src="pitchvision/assets/statsbomb.png" alt="StatsBomb" width="240">
-
-## What it does
-
-| Output | How |
-| --- | --- |
-| Player, keeper, referee and ball tracks | Pretrained YOLO models from [roboflow/sports](https://github.com/roboflow/sports), ByteTrack via [supervision](https://github.com/roboflow/supervision), ball detection on 640 px tiles |
-| Team assignment | SigLIP embeddings of jersey crops, UMAP, KMeans (2 clusters), then a majority vote per track |
-| Pitch coordinates in metres | 32 pitch keypoints per frame, RANSAC homography, bottom-center of each box projected onto a 120 x 70 m pitch |
-| Distance, top speed, heatmaps | Smoothed tracks; speeds over 36 km/h are treated as tracker jumps |
-| Possession, passes, turnovers | Ball owner = nearest player within 2 m, held for at least 3 frames; owner changes inside a team are passes |
-| Formations | Every 0.2 s, the visible outfielders' shape is normalised and matched with the Hungarian algorithm against 8 templates (4-4-2, 4-3-3, 4-2-3-1, 4-1-4-1, 3-5-2, 3-4-3, 5-3-2, 4-5-1); each 10 s window takes the most common label, split into in and out of possession |
-| Pitch control | Time-to-intercept model (reaction time + max speed, after Spearman 2018), logistic in the arrival-time gap |
-| Showcase video, `overlay` style (default) | The broadcast at native size with team ellipses, track ids, live speed (km/h) and distance (m) under each player, a marker on the ball and on the player who has it, a team ball control box, formation tags and a radar with formation lines and pitch control |
-| Showcase video, `dashboard` style | 1920 x 1080: overlaid broadcast, full minimap, live stats panel, formations and event feed (`--style dashboard`) |
-| Showcase video, `playbook` style | Broadcast beside a card per team: detected formation, live positions over the textbook template, phase of play (build-up, progression, final third, high press, mid block, low block) and block metrics (`--style playbook`) |
-| Showcase video, `field` style | Analysis drawn on the grass itself through the per-frame homography: pitch control tint, the defending team's unit lines, gaps over 10 m between neighbouring defenders, space between the lines, the last line, and passing lanes from the ball carrier (open, blocked by an opponent within 2 m, and the most forward open one) (`--style field`) |
-| Dashboard | Streamlit: video, pitch control scrubber, formation tables, player heatmaps, events |
-
-## Quick start
-
-**On Colab (GPU).** [Open the notebook in Colab](https://colab.research.google.com/github/Lukietoo/pitchvision/blob/main/notebooks/colab_pipeline.ipynb), pick a T4 runtime, and run cells 1 to 5. It downloads the pretrained models and sample clips, tracks 30 s of each clip and downloads `tracks.zip` (a few MB). Unzip it into `runs/` locally to analyse and render.
-
-**Locally (no GPU needed for analysis, rendering and the dashboard).**
+This makes a fake match, so it needs no GPU or model downloads:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-
-# Try everything on synthetic data first
 python -m pitchvision synthetic runs/demo
 python -m pitchvision analyze runs/demo
 python -m pitchvision render runs/demo
 streamlit run app/streamlit_app.py
 ```
 
-**Real footage.**
+For real footage:
 
 ```bash
-bash scripts/setup_models.sh                      # models + 3 sample clips
+bash scripts/setup_models.sh    # models and 3 sample clips
 python -m pitchvision all data/0bfacc_0.mp4 --out runs/0bfacc --max-frames 750
 python -m pitchvision render runs/0bfacc --style field --out runs/0bfacc/field.mp4
 ```
 
-`extract` works on a CPU (`--device cpu`), just slowly. On Apple Silicon try `--device mps`.
+Tracking 30 seconds takes about 15 minutes on a Colab T4 and much longer on a CPU. The [Colab notebook](https://colab.research.google.com/github/Lukietoo/pitchvision/blob/main/notebooks/colab_pipeline.ipynb) does that part and gives you a `tracks.zip` to unzip into `runs/`.
 
-## Pipeline
+`python -m pitchvision scout` rebuilds the season report (about 390 MB of downloads). Tests run with `pytest -q`.
 
-```
-video ──> detect (YOLO) ──> track (ByteTrack) ──> teams (SigLIP + KMeans) ──> pitch homography
-                                                                                    │
-showcase.mp4 <── render <── formations, pitch control, stats <── tracks.parquet <───┘
-```
+## What doesn't work well
 
-Every stage after `extract` reads one table, `tracks.parquet`, with columns `frame, t, track_id, role, team, x, y` (metres). That split is deliberate: the GPU part runs once, and everything else reruns in seconds.
+- The video part has only been run on three 30-second clips, with no hand labels to score it against.
+- Formation labels are the weakest part. The camera rarely shows everyone, so 5-3-2 and 3-4-3 get mixed up.
+- Track IDs can swap when players cross, and some players end up on the wrong team.
+- A clip that spans half time will get the attack direction wrong.
 
-| Module | Role |
-| --- | --- |
-| `pitchvision/extract.py` | Video to raw tracks with image boxes and pitch positions (GPU) |
-| `pitchvision/tracks.py` | Team vote, smoothing, ball gap interpolation |
-| `pitchvision/stats.py` | Distance, speed, heatmaps, possession, passes, team shape |
-| `pitchvision/formations.py` | Template matching, roles, shape transitions |
-| `pitchvision/pitch_control.py` | Vectorised pitch control on a 48 x 28 grid |
-| `pitchvision/render.py` | Showcase video, overlay and dashboard styles |
-| `pitchvision/playbook.py` | Playbook style |
-| `pitchvision/fieldviz.py` | Field style (on-pitch analysis) |
-| `pitchvision/phases.py` | Phase of play per team |
-| `pitchvision/season.py` | Season data: back line, breaks, open passes, gap test |
-| `pitchvision/scout.py` | One-page scouting report |
-| `app/streamlit_app.py` | Dashboard |
-
-## Limitations
-
-- Broadcast cameras rarely show all 20 outfield players. A frame only counts toward a team's formation when at least 8 of its outfielders are visible, so tight camera shots give no label.
-- Track IDs are tracker IDs, not jersey numbers, and they can swap when players cross.
-- Attack direction is inferred per clip (the deeper team defends the left goal), so a clip that spans half time will be wrong.
-- Pitch control ignores player velocity limits beyond a simple max speed and treats every player the same.
-- Formation labels on a 30 s broadcast clip are noisy. The camera shows part of the pitch, so the matcher often sees 8 or 9 outfielders, and neighbouring templates (5-3-2 vs 3-4-3, for example) can swap between windows.
-- Gaps and passing lanes are geometry only: a gap is two level defenders 10 to 25 m apart, and a lane is blocked if an opponent is within 2 m of the straight line. Neither knows about body orientation or pressure.
-
-## Tests
-
-```bash
-pytest -q
-```
-
-33 tests cover template matching, pitch control, distance and speed, ball interpolation, the homography (including recovering the camera from tracks), phases, every render style, and an end-to-end synthetic run whose known formations (4-4-2 vs 4-3-3) must come back out. `python -m pitchvision synthetic runs/demo` makes a fake match with a moving broadcast camera, so everything after extraction can be tried without a GPU.
+How each step works, and the numbers from each clip, are in [docs/notes.md](docs/notes.md).
 
 ## Credits
 
-Pretrained models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). The formation approach follows Shaw and Glickman, *Dynamic analysis of team strategy in professional football* (2019). Pitch control follows Spearman, *Beyond Expected Goals* (2018). The Colab notebook can optionally pull a clip from [SoccerNet Game State Reconstruction](https://github.com/SoccerNet/sn-gamestate).
+Models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). Formations follow Shaw and Glickman (2019) and pitch control follows Spearman (2018). The notebook can also pull a clip from [SoccerNet](https://github.com/SoccerNet/sn-gamestate).
+
+Season data source: StatsBomb. Its terms don't allow sharing the raw data, so it isn't in this repo.
+
+<img src="pitchvision/assets/statsbomb.png" alt="StatsBomb" width="200">
