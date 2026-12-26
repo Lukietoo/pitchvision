@@ -36,7 +36,7 @@ Tracking 30 seconds takes about 15 minutes on a Colab T4 and much longer on a CP
 ## What doesn't work well
 
 - Player positions are typically about half a metre off, checked on 49 [SoccerNet](https://github.com/SoccerNet/sn-gamestate) clips from three matches. About a quarter of those frames got no positions, because the pitch lines couldn't be matched well enough. The hardest match lost almost half.
-- Team labels have only been checked on the three sample clips they were tuned on, so expect more mistakes on new footage.
+- Teams are told apart by shirt colour. That was right for 98% of players on the same clips, but two similar kits would confuse it.
 - Formation labels are the weakest part. The camera rarely shows everyone, so 5-3-2 and 3-4-3 get mixed up.
 - Track IDs can swap when players cross. `analyze` corrects the team when that happens, but it needs the source video and two kits with clearly different colours.
 - A clip that spans half time will get the attack direction wrong.

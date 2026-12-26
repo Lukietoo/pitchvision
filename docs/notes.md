@@ -21,7 +21,17 @@ Run on the first 30 s of the three [roboflow/sports](https://github.com/roboflow
 
 These are raw pipeline outputs with no hand labels to score them against, so treat them as plausible rather than verified. The formation labels are the shakiest part (see Limitations).
 
-Team labels are the one part checked by hand, on 51,260 player boxes from these clips (`python scripts/eval_teams.py`). The wrong team dropped from 1.41% of boxes to 0.08% once `analyze` started checking shirt colours. The rules were tuned on the same clips, so this is not a held-out score.
+**Team labels** are scored on the same SoccerNet `test` clips, one detection at a time, before the vote over a whole track that fixes most of what is left:
+
+| | Players given the right team | Worst clip |
+| --- | --- | --- |
+| Image embeddings (before) | 91.3% (17 of the 49 clips, it is slow) | 60% |
+| Kit colour, same 17 clips | 98.6% | |
+| Kit colour, all 49 clips | 98.3% | 91% |
+
+- 50% would be guessing. The embeddings sometimes split players by something other than their kit.
+- Each clip gave 10 frames to learn the kits from. The old method used about 26 in a real run, so it may do a little better than this there.
+- On 51,260 player boxes labelled by hand in the three sample clips, 0.01% end up on the wrong team after `analyze` (`python scripts/eval_teams.py`). It was 0.08% with the embeddings. The track rules were tuned on those clips, so that is not a held-out score.
 
 **Player positions** are scored on [SoccerNet game state](https://huggingface.co/datasets/SoccerNet/SN-GSR-2025) clips, which come with every player's true position. The settings were chosen on its `valid` split. This is one run on `test`: 49 clips from three other matches, 485 frames.
 
@@ -32,7 +42,7 @@ Team labels are the one part checked by hand, on 51,260 player boxes from these 
 | Camera lined up, trusted frames | 76% | 0.48 m | 82% | 96% |
 
 - The percentages within 1 m and 2 m are of the frames that got positions. A frame's miss is the median over its labelled players, using their true boxes, so this scores the mapping and not the player detection.
-- It depends on the match. All frames were trusted in one match and 54% in the hardest one. On `valid` it was 95%.
+- It depends on the match. All frames were trusted in one match and 54% in the hardest one. On the `valid` clips used for tuning it was 95%.
 - The keypoint model does far better on the three sample clips above than on these matches, so a good result there says little about new footage.
 - To repeat it, run `python scripts/eval_pitch.py` on the unzipped split. It picks 10 frames per clip.
 - The pitch is assumed to be 105 x 68 m, the common professional size. A different pitch will be off by the difference.
@@ -61,7 +71,7 @@ Data source: StatsBomb. Raw data is not included here because its user agreement
 | Output | How |
 | --- | --- |
 | Player, keeper, referee and ball tracks | Pretrained YOLO models from [roboflow/sports](https://github.com/roboflow/sports), ByteTrack via [supervision](https://github.com/roboflow/supervision), ball detection on 640 px tiles |
-| Team assignment | SigLIP embeddings of jersey crops, UMAP, KMeans (2 clusters), then a vote per track. A track is cut where shirt colour and team label both change for good, which happens when two players swap IDs |
+| Team assignment | Dark, middle and light tones of each shirt, corrected for the light on the grass around the player, KMeans (2 clusters), then a vote per track. A track is cut where shirt colour and team label both change for good, which happens when two players swap IDs |
 | Pitch coordinates in metres | 32 pitch keypoints give a first guess. `map` then finds the TV camera (position, pan, tilt, roll, zoom) that lines the painted lines up with the markings of a 105 x 68 m pitch and makes players about 1.77 m tall. The camera stays in one place for the whole clip. Frames whose lines are still about 0.9 m or more off get no positions |
 | Distance, top speed, heatmaps | Smoothed tracks; speeds over 36 km/h are treated as tracker jumps |
 | Possession, passes, turnovers | Ball owner = nearest player within 2 m, held for at least 3 frames; owner changes inside a team are passes |
@@ -76,9 +86,9 @@ Data source: StatsBomb. Raw data is not included here because its user agreement
 ## Pipeline
 
 ```
-video ──> detect (YOLO) ──> track (ByteTrack) ──> teams (SigLIP + KMeans) ──> pitch mapping
-                                                                                    │
-showcase.mp4 <── render <── formations, pitch control, stats <── tracks.parquet <───┘
+video ──> detect (YOLO) ──> track (ByteTrack) ──> teams (kit colour) ──> pitch mapping
+                                                                               │
+showcase.mp4 <── render <── formations, pitch control, stats <── tracks.parquet <┘
 ```
 
 Every stage after `extract` reads one table, `tracks.parquet`, with columns `frame, t, track_id, role, team, x, y` (metres). That split is deliberate: the GPU part runs once, and everything else reruns in seconds.
@@ -87,7 +97,7 @@ Every stage after `extract` reads one table, `tracks.parquet`, with columns `fra
 | --- | --- |
 | `pitchvision/extract.py` | Video to raw tracks with image boxes and pitch positions (GPU) |
 | `pitchvision/camera.py` | Lines a TV camera up with the painted lines (the `map` command) |
-| `pitchvision/teams.py` | Shirt colours, fixing teams after ID swaps |
+| `pitchvision/teams.py` | Splitting players by kit, fixing teams after ID swaps |
 | `pitchvision/tracks.py` | Smoothing, ball gap interpolation |
 | `pitchvision/stats.py` | Distance, speed, heatmaps, possession, passes, team shape |
 | `pitchvision/formations.py` | Template matching, roles, shape transitions |
