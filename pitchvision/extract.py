@@ -1,7 +1,7 @@
 """Stage 1: video -> raw tracks table.
 
 Runs the pretrained roboflow/sports models (players, ball, pitch keypoints),
-ByteTrack, SigLIP team clustering and a per-frame homography, then writes:
+ByteTrack, a team split by kit and a per-frame homography, then writes:
 
   <out>/tracks_raw.parquet   one row per detection per frame: image box and
                              pitch metres (NaN when the frame has no homography)
@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from . import config as C
+from . import teams
 
 PITCH_VERTICES_M = None  # filled lazily from sports config (cm -> m)
 
@@ -66,24 +67,23 @@ def project(H: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return cv2.perspectiveTransform(pts.reshape(-1, 1, 2).astype(np.float32), H).reshape(-1, 2)
 
 
-def _resolve_goalkeepers(players_xy, players_team, gk_xy) -> np.ndarray:
-    """Assign each goalkeeper to the team whose player centroid is closer."""
-    if len(gk_xy) == 0 or not (np.any(players_team == 0) and np.any(players_team == 1)):
-        return np.full(len(gk_xy), -1, dtype=int)
-    c0 = players_xy[players_team == 0].mean(axis=0)
-    c1 = players_xy[players_team == 1].mean(axis=0)
-    d0 = np.linalg.norm(gk_xy - c0, axis=1)
-    d1 = np.linalg.norm(gk_xy - c1, axis=1)
-    return np.where(d0 < d1, 0, 1)
+def _resolve_goalkeepers(df: pd.DataFrame) -> None:
+    """Give each keeper the team whose players are closer in the picture, in place."""
+    feet = pd.DataFrame({"x": (df["bx1"] + df["bx2"]) / 2, "y": df["by2"], "frame": df["frame"]})
+    for i in df.index[df["role"] == "goalkeeper"]:
+        same = df["frame"].eq(df.at[i, "frame"]) & df["role"].eq("player")
+        gaps = [np.linalg.norm(feet.loc[same & (df["team"] == t), ["x", "y"]].mean() - feet.loc[i, ["x", "y"]])
+                for t in (0, 1)]
+        if not np.isnan(gaps).any():
+            df.at[i, "team"] = int(gaps[1] < gaps[0])
 
 
 def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "models",
-            device: str = "cuda", fit_stride: int = 30, max_frames: int | None = None,
+            device: str = "cuda", max_frames: int | None = None,
             hold_homography: int = 15) -> Path:
     import cv2
     import supervision as sv
     from sports.common.ball import BallTracker
-    from sports.common.team import TeamClassifier
     from tqdm import tqdm
     from ultralytics import YOLO
 
@@ -102,17 +102,6 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
         r = player_model(frame, imgsz=1280, verbose=False)[0]
         return sv.Detections.from_ultralytics(r)
 
-    # 1) Fit the team classifier on player crops from a strided pass.
-    crops = []
-    gen = sv.get_video_frames_generator(str(video), stride=fit_stride, end=n_total)
-    for frame in tqdm(gen, desc="team crops"):
-        d = detect_people(frame)
-        d = d[d.class_id == C.PLAYER_CLASS_ID]
-        crops += [c for c in (sv.crop_image(frame, xyxy) for xyxy in d.xyxy) if c.size]
-    teams = TeamClassifier(device=device)
-    teams.fit(crops)
-
-    # 2) Full pass: detect, track, classify, project.
     def ball_callback(tile):
         r = ball_model(tile, imgsz=640, verbose=False)[0]
         return sv.Detections.from_ultralytics(r)
@@ -149,35 +138,20 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
         people = tracker.update_with_detections(people)
 
         players = people[people.class_id == C.PLAYER_CLASS_ID]
-        pcrops = [sv.crop_image(frame, xyxy) for xyxy in players.xyxy]
-        valid = np.array([c.size > 0 for c in pcrops], dtype=bool)
-        if len(players):
-            players = players[valid]
-        pcrops = [c for c in pcrops if c.size > 0]
-        p_team = teams.predict(pcrops).astype(int) if pcrops else np.zeros(0, int)
-
         gks = people[people.class_id == C.GOALKEEPER_CLASS_ID]
         refs = people[people.class_id == C.REFEREE_CLASS_ID]
-        p_img = players.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
-        g_img = gks.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
-        g_team = _resolve_goalkeepers(p_img, p_team, g_img)
 
         ball = ball_tracker.update(slicer(frame).with_nms(threshold=0.1))
 
         # Every detection gets a row with its image box; pitch x, y are NaN
         # when this frame has no usable homography (the overlay still draws it).
-        groups = [
-            (players, p_team, "player"),
-            (gks, g_team, "goalkeeper"),
-            (refs, np.full(len(refs), -1), "referee"),
-        ]
-        for det, team, role in groups:
+        for det, role in ((players, "player"), (gks, "goalkeeper"), (refs, "referee")):
             if len(det) == 0:
                 continue
             anchors = det.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
             xy = project(H, anchors) if H_ok else np.full((len(det), 2), np.nan)
-            for tid, tm, (x, y), box in zip(det.tracker_id, team, xy, det.xyxy):
-                rows.append((fi, fi / fps, int(tid), role, int(tm), float(x), float(y), *map(float, box)))
+            for tid, (x, y), box in zip(det.tracker_id, xy, det.xyxy):
+                rows.append((fi, fi / fps, int(tid), role, -1, float(x), float(y), *map(float, box)))
         if len(ball):
             anchors = ball.get_anchors_coordinates(sv.Position.BOTTOM_CENTER)
             bxy = project(H, anchors)[0] if H_ok else (np.nan, np.nan)
@@ -185,6 +159,8 @@ def extract(video: str | Path, out_dir: str | Path, models_dir: str | Path = "mo
                          *map(float, ball.xyxy[0])))
 
     df = pd.DataFrame(rows, columns=C.TRACK_COLUMNS + C.BOX_COLUMNS)
+    df["team"] = teams.split(df, teams.shirt_colors(video, df))
+    _resolve_goalkeepers(df)
     df.to_parquet(out_dir / "tracks_raw.parquet", index=False)
     if h_frames:
         np.savez_compressed(out_dir / "homography.npz", frames=np.array(h_frames), H=np.stack(h_mats))

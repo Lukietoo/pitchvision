@@ -1,4 +1,8 @@
-"""Fix team labels that the tracker gets wrong.
+"""Split players into two teams by kit, and fix labels that the tracker gets wrong.
+
+Every shirt is described by its dark, middle and light tones, so striped kits
+work, after correcting for the light on the grass next to the player, so half a
+pitch in shade does too. The players are then split into two groups.
 
 ByteTrack can hand a player's id to an opponent when the two cross. A majority
 vote over the whole track then labels one of them with the wrong team. This
@@ -17,6 +21,9 @@ from . import config as C
 from . import tracks
 
 COLOR = ["shirt_l", "shirt_a", "shirt_b"]
+# Dark, middle and light tones of the shirt as Lab, corrected for sun and shade.
+KIT = [f"kit_{q}_{c}" for q in (20, 50, 80) for c in "lab"]
+KIT_WEIGHT = np.tile([0.5, 1.0, 1.0], 3)  # brightness still varies, so hue counts for more
 PEOPLE = ["player", "goalkeeper"]
 HOLD_S = 1.0          # a kit change must last this long on both sides to count
 STITCH_M = 5.0        # how far a player may be from where their old track stopped
@@ -24,15 +31,56 @@ KEEPER_SHARE = 0.25   # keepers are often detected as players, so a minority is 
 MIN_SEPARATION = 0.95 # share of reference shirts the colour model must get right
 
 
+def _linear(bgr: np.ndarray) -> np.ndarray:
+    return (np.asarray(bgr, float) / 255) ** 2.2
+
+
+def _is_grass(bgr: np.ndarray) -> np.ndarray:
+    import cv2
+
+    h, sat, _ = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).reshape(-1, 3).T
+    return (h > 30) & (h < 90) & (sat > 50)
+
+
+def _lab(img: np.ndarray) -> np.ndarray:
+    import cv2
+
+    return cv2.cvtColor(img, cv2.COLOR_BGR2LAB).reshape(-1, 3).astype(float)
+
+
+def _patch(img, x1, y1, x2, y2):
+    return img[max(0, int(y1)):max(0, int(y2)), max(0, int(x1)):max(0, int(x2))]
+
+
+def _shirt(img: np.ndarray, grass: np.ndarray, box) -> tuple[np.ndarray, np.ndarray, float]:
+    """Median torso Lab, linear BGR at three tones, and brightness of the grass around the player."""
+    x1, y1, x2, y2 = box
+    w, h = x2 - x1, y2 - y1
+    core = _patch(img, x1 + .3 * w, y1 + .2 * h, x1 + .7 * w, y1 + .5 * h)
+    middle = np.median(_lab(core), axis=0) if core.size else np.full(3, np.nan)
+    torso = _patch(img, x1 + .15 * w, y1 + .15 * h, x1 + .85 * w, y1 + .5 * h)
+    tones, light = np.full((3, 3), np.nan), np.nan
+    if torso.size:
+        px = torso.reshape(-1, 3)
+        shirt = np.linalg.norm((_lab(torso) - grass) * [.5, 1, 1], axis=1) > 14
+        tones = np.percentile(_linear(px[shirt] if shirt.sum() > 8 else px), [20, 50, 80], axis=0)
+    around = _patch(img, x1 - w, y1 + .3 * h, x2 + w, y2 + .25 * h)
+    if around.size:
+        green = _is_grass(around)
+        if green.sum() > 20:
+            light = _linear(np.median(around.reshape(-1, 3)[green], axis=0)).mean()
+    return middle, tones, light
+
+
 def shirt_colors(video: str | Path, raw: pd.DataFrame) -> pd.DataFrame:
-    """Median Lab colour of each person's torso, indexed like raw."""
+    """Shirt colours of each person (COLOR and KIT columns), indexed like raw."""
     import cv2
 
     people = raw[raw["role"] != "ball"]
-    out = pd.DataFrame(np.nan, index=raw.index, columns=COLOR)
+    out = pd.DataFrame(np.nan, index=raw.index, columns=COLOR + KIT)
     by_frame = {int(f): g for f, g in people.groupby("frame")}
     cap = cv2.VideoCapture(str(video))
-    vals, idx = [], []
+    idx, middles, tones, lights = [], [], [], []
     for fi in range(max(by_frame, default=-1) + 1):
         ok, img = cap.read()
         if not ok:
@@ -40,17 +88,39 @@ def shirt_colors(video: str | Path, raw: pd.DataFrame) -> pd.DataFrame:
         g = by_frame.get(fi)
         if g is None:
             continue
-        for i, x1, y1, x2, y2 in g[["bx1", "by1", "bx2", "by2"]].itertuples():
-            w, h = x2 - x1, y2 - y1
-            p = img[max(0, int(y1 + .2 * h)):int(y1 + .5 * h), max(0, int(x1 + .3 * w)):int(x1 + .7 * w)]
-            if p.size:
-                lab = cv2.cvtColor(p, cv2.COLOR_BGR2LAB).reshape(-1, 3)
-                vals.append(np.median(lab, axis=0))
-                idx.append(i)
+        small = img[::8, ::8]
+        green = _is_grass(small)
+        grass = np.median(_lab(small)[green], axis=0) if green.any() else np.zeros(3)
+        for i, *box in g[C.BOX_COLUMNS].itertuples():
+            m, t, light = _shirt(img, grass, box)
+            idx.append(i), middles.append(m), tones.append(t), lights.append(light)
     cap.release()
-    if vals:
-        out.loc[idx, COLOR] = np.array(vals, float)
+    if idx:
+        out.loc[idx, COLOR] = np.array(middles)
+        light = np.array(lights)
+        usual = np.nanmedian(light) if np.isfinite(light).any() else 1.0
+        light = np.where(np.isfinite(light), light, usual) / usual
+        t = np.array(tones) / light[:, None, None]
+        known = np.isfinite(t).all(axis=(1, 2))
+        srgb = (np.clip(t[known], 0, 1) ** (1 / 2.2) * 255).astype(np.uint8)
+        out.loc[np.array(idx)[known], KIT] = _lab(srgb).reshape(-1, 9)
     return out
+
+
+def split(raw: pd.DataFrame, colors: pd.DataFrame) -> pd.Series:
+    """Team 0 or 1 for every player detection, from the kit alone. Others keep their label."""
+    from sklearn.cluster import KMeans
+
+    team = raw["team"].copy()
+    kit = colors.loc[raw["role"] == "player", KIT].dropna()
+    if len(kit) < 2:
+        return team
+    new = pd.Series(KMeans(2, n_init=10, random_state=0).fit_predict(kit * KIT_WEIGHT), index=kit.index)
+    old = team[kit.index]
+    if (old[old >= 0] == new[old >= 0]).mean() < 0.5:  # keep the numbering an earlier run used
+        new = 1 - new
+    team[kit.index] = new
+    return team
 
 
 def _kit_scores(people: pd.DataFrame, fps: float) -> np.ndarray | None:
@@ -109,6 +179,8 @@ def correct(raw: pd.DataFrame, colors: pd.DataFrame, fps: float) -> pd.DataFrame
     """Raw tracks with one role and one team per track, and swapped ids put back."""
     df = raw.copy()
     df[COLOR] = colors[COLOR]
+    if set(KIT) <= set(colors.columns):
+        df["team"] = split(raw, colors)
 
     # One role per track. A referee is sometimes detected as a player for a few frames.
     human = df["role"] != "ball"
