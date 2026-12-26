@@ -31,11 +31,12 @@ python -m pitchvision render runs/0bfacc --style field --out runs/0bfacc/field.m
 
 Tracking 30 seconds takes about 15 minutes on a Colab T4 and much longer on a CPU. The [Colab notebook](https://colab.research.google.com/github/Lukietoo/pitchvision/blob/main/notebooks/colab_pipeline.ipynb) does that part and gives you a `tracks.zip` to unzip into `runs/`.
 
-`python -m pitchvision scout` rebuilds the season report (about 390 MB of downloads). Tests run with `pytest -q`.
+`python -m pitchvision scout` rebuilds the season report (about 390 MB of downloads). If you tracked a clip with an older version, `python -m pitchvision map runs/<clip>` fixes its positions without a GPU. Tests run with `pytest -q`.
 
 ## What doesn't work well
 
-- The video part has only been run on three 30-second clips, and only the team labels have been checked by hand. The team fix was tuned on those same clips, so expect more mistakes on new footage.
+- Player positions are typically about half a metre off, checked on 49 [SoccerNet](https://github.com/SoccerNet/sn-gamestate) clips from three matches. About a quarter of those frames got no positions, because the pitch lines couldn't be matched well enough. The hardest match lost almost half.
+- Team labels have only been checked on the three sample clips they were tuned on, so expect more mistakes on new footage.
 - Formation labels are the weakest part. The camera rarely shows everyone, so 5-3-2 and 3-4-3 get mixed up.
 - Track IDs can swap when players cross. `analyze` corrects the team when that happens, but it needs the source video and two kits with clearly different colours.
 - A clip that spans half time will get the attack direction wrong.
@@ -44,7 +45,7 @@ How each step works, and the numbers from each clip, are in [docs/notes.md](docs
 
 ## Credits
 
-Models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). Formations follow Shaw and Glickman (2019) and pitch control follows Spearman (2018). The notebook can also pull a clip from [SoccerNet](https://github.com/SoccerNet/sn-gamestate).
+Models and sample clips are from [roboflow/sports](https://github.com/roboflow/sports) (MIT). Formations follow Shaw and Glickman (2019) and pitch control follows Spearman (2018). Player positions are checked against [SoccerNet](https://github.com/SoccerNet/sn-gamestate) labels, and the notebook can pull a clip from it.
 
 Season data source: StatsBomb. Its terms don't allow sharing the raw data, so it isn't in this repo.
 

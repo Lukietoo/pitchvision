@@ -23,7 +23,7 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
     fps = float(meta["fps"])
     if meta.get("pitch_m") != [C.PITCH_LENGTH, C.PITCH_WIDTH]:
         raise RuntimeError(f"These tracks were not mapped onto a {C.PITCH_LENGTH:g} x {C.PITCH_WIDTH:g} m pitch, "
-                           "so their positions would be wrong. Run `extract` on the clip again.")
+                           f"so their positions would be wrong. Run `python -m pitchvision map {run_dir}` first.")
 
     raw = pd.read_parquet(run / "tracks_raw.parquet")
     places = (Path(meta.get("video", "")), run / "video.mp4", run / meta.get("source", ""))

@@ -188,5 +188,5 @@ def test_analyze_rejects_tracks_from_another_pitch_size(tmp_path):
     meta = json.loads((run / "meta.json").read_text())
     del meta["pitch_m"]  # runs made before the pitch was 105 x 68
     (run / "meta.json").write_text(json.dumps(meta))
-    with pytest.raises(RuntimeError, match="Run `extract`"):
+    with pytest.raises(RuntimeError, match="pitchvision map"):
         analyze.analyze(run)
