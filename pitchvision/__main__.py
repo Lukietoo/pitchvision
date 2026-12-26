@@ -1,11 +1,14 @@
 """CLI: python -m pitchvision <command> ...
 
   extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
+  map      RUN [--video VIDEO]                          refit the pitch mapping of a run (CPU)
   analyze  RUN                                                 (CPU)
   scout    [--out report.html]                          season report from StatsBomb open data (CPU)
   render   RUN [--out showcase.mp4] [--style overlay|dashboard|playbook|field] (CPU)
   synthetic RUN [--seconds 60]                                 fake data, no GPU
   all      VIDEO --out RUN                                     extract + analyze + render
+
+`extract` ends with `map`, so you only need `map` for runs made before it existed.
 """
 from __future__ import annotations
 
@@ -24,6 +27,10 @@ def main(argv=None):
     e.add_argument("--models", default="models")
     e.add_argument("--device", default="cuda")
     e.add_argument("--max-frames", type=int)
+
+    m = sub.add_parser("map")
+    m.add_argument("run")
+    m.add_argument("--video", help="where the video is now, if it has moved")
 
     a = sub.add_parser("analyze")
     a.add_argument("run")
@@ -67,7 +74,11 @@ def main(argv=None):
     if args.cmd in ("extract", "all"):
         from .extract import extract
         extract(args.video, args.out, args.models, args.device, max_frames=args.max_frames)
-        if args.cmd == "extract":
+    if args.cmd in ("extract", "map", "all"):
+        from .camera import remap
+        meta = remap(args.run if args.cmd == "map" else args.out, getattr(args, "video", None))
+        print(f"pitch mapped on {meta['frames_with_homography']} of {meta['n_frames']} frames")
+        if args.cmd != "all":
             return
     if args.cmd == "synthetic":
         from .synthetic import generate
