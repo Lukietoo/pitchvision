@@ -11,6 +11,7 @@ the ball and how high the team sits, measured from its own goal line:
                       37 to 52 m        mid block
                       < 37 m            low block
 
+Unknown possession produces an unknown phase, not an inferred attack or block.
 The thresholds are heuristics on a 105 m pitch, not a standard. Broadcast
 footage only shows part of the pitch, so metrics use visible players and
 need at least `min_players` of them.
@@ -24,7 +25,8 @@ from . import config as C
 
 IN_PHASES = [("build-up", 0, 39), ("progression", 39, 61), ("final third", 61, 200)]
 OUT_PHASES = [("low block", 0, 37), ("mid block", 37, 52), ("high press", 52, 200)]
-PHASE_ORDER = ["build-up", "progression", "final third", "high press", "mid block", "low block"]
+UNKNOWN_PHASE = "unknown"
+PHASE_ORDER = ["build-up", "progression", "final third", "high press", "mid block", "low block", UNKNOWN_PHASE]
 
 PHASE_COLUMNS = ["frame", "t", "team", "in_possession", "phase", "centroid_depth_m",
                  "line_height_m", "length_m", "width_m", "compactness_m", "n_players"]
@@ -69,21 +71,29 @@ def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps:
     if out.empty:
         return pd.DataFrame(columns=PHASE_COLUMNS)
 
-    # Smooth metrics, then label; carry possession through loose-ball frames.
+    # Smooth shape measurements, but do not invent a possession phase.
+    # ball_owner has already bridged short, mapped flights; any remaining
+    # unknown interval must stay unknown here.
     win = max(1, int(round(smooth_s / every_s)))
     parts = []
     for team, g in out.groupby("team"):
         g = g.sort_values("frame").copy()
         for col in ("centroid_depth_m", "line_height_m", "length_m", "width_m", "compactness_m"):
             g[col] = g[col].rolling(win, center=True, min_periods=1).median()
-        known = g["in_possession"].where(g["possession_known"])
-        g["in_possession"] = known.ffill().bfill().fillna(False).astype(bool)
-        g["phase"] = [classify(ip, c) for ip, c in zip(g["in_possession"], g["centroid_depth_m"])]
-        # Majority vote over the smoothing window removes one-sample flicker.
-        codes = g["phase"].map(PHASE_ORDER.index)
-        g["phase"] = (codes.rolling(win, center=True, min_periods=1)
-                      .apply(lambda s: pd.Series(s).mode().iloc[0], raw=True)
-                      .astype(int).map(lambda i: PHASE_ORDER[i]))
+        state = g["in_possession"].astype("boolean").where(g["possession_known"])
+        g["in_possession"] = state
+        g["phase"] = [classify(ip, c) if pd.notna(ip) else UNKNOWN_PHASE
+                      for ip, c in zip(state, g["centroid_depth_m"])]
+        # Stabilize labels only inside a continuous, known possession state.
+        # A smoothing window cannot reach across unknown footage or a turnover.
+        group = ((state.fillna(False) != state.fillna(False).shift())
+                 | (state.isna() != state.isna().shift())
+                 | (g["frame"].diff() != step)).cumsum()
+        for _, segment in g[state.notna()].groupby(group):
+            codes = segment["phase"].map(PHASE_ORDER.index)
+            g.loc[segment.index, "phase"] = (codes.rolling(win, center=True, min_periods=1)
+                                                .apply(lambda s: pd.Series(s).mode().iloc[0], raw=True)
+                                                .astype(int).map(lambda i: PHASE_ORDER[i]))
         parts.append(g)
     return pd.concat(parts, ignore_index=True)[PHASE_COLUMNS]
 
