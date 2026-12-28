@@ -22,6 +22,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import pandas as pd
+from scipy.ndimage import map_coordinates
 from scipy.optimize import least_squares
 
 from . import config as C
@@ -79,11 +80,21 @@ def _distance_field() -> np.ndarray:
 _FIELD = _distance_field()
 
 
+def _sample_field(field: np.ndarray, xy: np.ndarray, outside: float) -> np.ndarray:
+    """Bilinear samples for refinement, without quantizing coordinates or distances.
+
+    The least-squares solver probes tiny camera changes. OpenCV 4 remap rounds
+    interpolation weights to 1/32 of a pixel; uint8 outputs also round distances,
+    which can give the solver a zero derivative on a sloping distance field.
+    """
+    return map_coordinates(field, (xy[:, 1], xy[:, 0]), order=1, mode="grid-constant",
+                           cval=outside, prefilter=False, output=np.float64)
+
+
 def distance_to_marking(xy: np.ndarray) -> np.ndarray:
     """Metres from pitch positions to the nearest painted marking."""
-    q = ((np.asarray(xy) + _PAD) / _CELL).astype(np.float32)
-    return cv2.remap(_FIELD, q[:, :1], q[:, 1:], cv2.INTER_LINEAR,
-                     borderMode=cv2.BORDER_CONSTANT, borderValue=12.0)[:, 0]
+    q = (np.asarray(xy) + _PAD) / _CELL
+    return _sample_field(_FIELD, q, 12.0)
 
 
 def paint_mask(frame: np.ndarray, boxes: np.ndarray) -> np.ndarray:
@@ -227,8 +238,7 @@ class FrameFit:
         seen = front & (uv >= 0).all(axis=1) & (uv < [self.w - 2, self.h - 2]).all(axis=1)
         marking = np.full(len(_P3), np.nan)
         if seen.any():
-            p = (uv[seen] / self.scale).astype(np.float32)
-            marking[seen] = cv2.remap(self.dt, p[:, :1], p[:, 1:], cv2.INTER_LINEAR)[:, 0]
+            marking[seen] = _sample_field(self.dt, uv[seen] / self.scale, 200.0)
         paint = np.zeros(0)
         if len(self.paint):
             d = 2.0 * self.unit

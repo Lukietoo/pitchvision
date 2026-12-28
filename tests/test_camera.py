@@ -42,6 +42,20 @@ def miss(q, boxes, people):
     return np.median(np.hypot(*(u[:, :2] / u[:, 2:] - people).T))
 
 
+def test_paint_distance_changes_with_subpixel_motion():
+    # A point beside the far touchline: a tenth of a millimetre farther from
+    # the line must change the residual even within one interpolation bin.
+    xy = np.array([[35.0, 0.3121], [35.0, 0.3122]])
+    np.testing.assert_allclose(np.diff(K.distance_to_marking(xy)), [0.0001], atol=1e-6)
+
+
+def test_fits_an_offset_camera_without_a_first_guess():
+    q = TRUE + [-0.12, 0.13, 0.03, 0.005, 2, 5, -1]
+    img, boxes, people = draw(q)
+    _, fitted = K.FrameFit(img, boxes).solve()
+    assert miss(fitted, boxes, people) < 0.5
+
+
 def test_batched_projection_matches_the_single_one():
     Q = K.MEAN + np.random.default_rng(0).normal(size=(20, 7)) * K.SPREAD
     for P, q in zip(K._projections(Q, *SIZE), Q):
