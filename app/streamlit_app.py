@@ -79,6 +79,8 @@ c[1].metric(f"{names[1]} possession", f"{S['possession_pct']['1']}%")
 c[2].metric(f"{names[0]} passes", S["passes"]["0"])
 c[3].metric(f"{names[1]} passes", S["passes"]["1"])
 c[4].metric("Turnovers", S["turnovers"])
+if "possession_coverage_pct" in S:
+    st.caption(f"Possession share uses {S['possession_coverage_pct']}% of clip frames with possession evidence. Passes and turnovers are estimates within continuous evidence.")
 
 tab_pc, tab_form, tab_players, tab_events = st.tabs(["Pitch control", "Formations", "Players", "Events"])
 
