@@ -91,7 +91,7 @@ def attack_direction(df: pd.DataFrame) -> dict[int, int]:
     left (lower mean x) is assumed to defend the left goal.
     """
     people = df[df["role"].isin(["player", "goalkeeper"]) & (df["team"] >= 0)]
-    means = people.groupby("team")["x"].mean()
+    means = people.groupby("team")["x"].mean().dropna()
     if len(means) < 2:
         return {0: 1, 1: -1}
     left = int(means.idxmin())

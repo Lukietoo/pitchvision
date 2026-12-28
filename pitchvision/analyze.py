@@ -40,7 +40,7 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
     df.to_parquet(run / "tracks.parquet", index=False)
     tracks.boxes(raw).to_parquet(run / "boxes.parquet", index=False)
 
-    own = stats.ball_owner(df)
+    own = stats.ball_owner(df, fps=fps)
     own.to_parquet(run / "possession.parquet", index=False)
     events = stats.passes(own, df, fps)
     events.to_parquet(run / "events.parquet", index=False)
@@ -61,6 +61,7 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
         "seconds": meta["n_frames"] / fps,
         "attack_direction": {str(k): v for k, v in dirs.items()},
         "possession_pct": {str(k): round(v, 1) for k, v in poss.items()},
+        "possession_coverage_pct": round(100 * int((own["possession_team"] >= 0).sum()) / max(1, meta["n_frames"]), 1),
         "passes": {str(t): int(((events["type"] == "pass") & (events["team"] == t)).sum()) for t in (0, 1)},
         "turnovers": int((events["type"] == "turnover").sum()),
         "formations": {str(t): formations.overall(forms, t) for t in (0, 1)},

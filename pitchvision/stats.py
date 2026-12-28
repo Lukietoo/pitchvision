@@ -51,36 +51,57 @@ def heatmap(df: pd.DataFrame, bins=(24, 14), team: int | None = None,
     return h
 
 
-def ball_owner(df: pd.DataFrame, radius_m: float = 2.0, min_hold: int = 3) -> pd.DataFrame:
-    """Per-frame ball owner: nearest outfield player or keeper within radius.
+def ball_owner(df: pd.DataFrame, radius_m: float = 2.0, min_hold: int = 3,
+               *, fps: float = 25.0, max_flight_s: float = 2.0) -> pd.DataFrame:
+    """Nearest player/keeper within radius, held for consecutive frames.
 
-    Frames with nobody close keep the previous owner's team for possession
-    (the ball is in flight), but owner_track is -1. A new owner must hold the
-    ball for min_hold frames to count, which filters fly-by touches.
+    Carry possession only through a short, continuously mapped loose-ball
+    flight. Missing ball or player positions and missing frame numbers end
+    that evidence; the next confirmed owner starts a new sequence.
     """
     ball = df[df["role"] == "ball"].set_index("frame")[["x", "y"]]
     people = df[df["role"].isin(["player", "goalkeeper"]) & (df["team"] >= 0)]
+    by_frame = {frame: g for frame, g in people.groupby("frame")}
     rows = []
-    for frame, g in people.groupby("frame"):
-        if frame not in ball.index:
-            rows.append((frame, -1, -1))
+    for frame in sorted(df["frame"].unique()):
+        g = by_frame.get(frame)
+        if frame not in ball.index or g is None:
+            rows.append((frame, -1, -1, False))
             continue
         bx, by = ball.loc[frame, ["x", "y"]]
         d = np.hypot(g["x"].to_numpy() - bx, g["y"].to_numpy() - by)
-        i = int(np.argmin(d))
+        valid = np.isfinite(d)
+        if not valid.any():
+            rows.append((frame, -1, -1, False))
+            continue
+        i = int(np.argmin(np.where(valid, d, np.inf)))
         if d[i] <= radius_m:
-            rows.append((frame, int(g["track_id"].iloc[i]), int(g["team"].iloc[i])))
+            rows.append((frame, int(g["track_id"].iloc[i]), int(g["team"].iloc[i]), True))
         else:
-            rows.append((frame, -1, -1))
-    own = pd.DataFrame(rows, columns=["frame", "raw_track", "raw_team"]).sort_values("frame")
-
-    # Debounce: only runs of the same owner lasting min_hold frames count.
-    run_id = (own["raw_track"] != own["raw_track"].shift()).cumsum()
+            rows.append((frame, -1, -1, True))
+    own = pd.DataFrame(rows, columns=["frame", "raw_track", "raw_team", "mapped"])
+    # The same track seen before and after a frame gap is not a continuous hold.
+    run_id = ((own["raw_track"] != own["raw_track"].shift())
+              | (own["frame"].diff() != 1)).cumsum()
     run_len = own.groupby(run_id)["raw_track"].transform("size")
     keep = (own["raw_track"] >= 0) & (run_len >= min_hold)
     own["owner_track"] = own["raw_track"].where(keep, -1)
-    # Possession carries over loose-ball frames until someone else wins it.
-    own["possession_team"] = (own["raw_team"].where(keep).ffill().fillna(-1).astype(int))
+    # Do not invent possession when the ball has gone out of view or for
+    # arbitrarily long loose-ball sequences even if mapped positions exist.
+    max_flight_frames = max(0, int(max_flight_s * fps))
+    last_frame = None
+    held_team, held_frame = -1, None
+    possession = []
+    for frame, mapped, owner_team in zip(own["frame"], own["mapped"], own["raw_team"].where(keep, -1)):
+        if not mapped or (last_frame is not None and frame != last_frame + 1):
+            held_team, held_frame = -1, None
+        if owner_team >= 0:
+            held_team, held_frame = int(owner_team), frame
+        if held_frame is not None and frame - held_frame > max_flight_frames:
+            held_team, held_frame = -1, None
+        possession.append(held_team)
+        last_frame = frame
+    own["possession_team"] = pd.Series(possession, index=own.index, dtype=int)
     return own[["frame", "owner_track", "possession_team"]].reset_index(drop=True)
 
 
@@ -96,10 +117,14 @@ def passes(own: pd.DataFrame, df: pd.DataFrame, fps: float) -> pd.DataFrame:
     """Owner changes: same team = pass, other team = turnover."""
     team_of = (df[df["role"].isin(["player", "goalkeeper"])]
                .groupby("track_id")["team"].first().to_dict())
-    held = own[own["owner_track"] >= 0]
     events = []
-    prev_track, prev_frame = None, None
-    for frame, tr in zip(held["frame"], held["owner_track"]):
+    prev_track, prev_frame, last_frame = None, None, None
+    for frame, tr, possession in own.sort_values("frame")[["frame", "owner_track", "possession_team"]].itertuples(index=False):
+        if possession < 0 or (last_frame is not None and frame != last_frame + 1):
+            prev_track, prev_frame = None, None
+        last_frame = frame
+        if tr < 0:
+            continue
         if prev_track is not None and tr != prev_track:
             same = team_of.get(tr) == team_of.get(prev_track)
             events.append({
