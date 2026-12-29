@@ -19,7 +19,7 @@ import pandas as pd
 
 from . import config as C
 from . import formations as F
-from .phases import PHASE_ORDER
+from .phases import PHASE_ORDER, UNKNOWN_PHASE
 from .render import (BG, FONT, LINE, MUTED, PANEL, TEXT, Showcase, _to_h264, draw_pitch, put,
                      to_px)
 
@@ -37,6 +37,7 @@ PHASE_BGR = {
     "high press": (70, 70, 235),    # red
     "mid block": (60, 150, 245),    # orange
     "low block": (200, 110, 150),   # violet
+    "unknown": (160, 160, 160),    # missing possession evidence
 }
 
 
@@ -68,7 +69,16 @@ class Playbook(Showcase):
             return None
         i = int(np.argmin(np.abs(p["frame"].to_numpy() - fi)))
         row = p.iloc[i]
-        return row if abs(int(row["frame"]) - fi) <= self.fps * 1.5 else None
+        if abs(int(row["frame"]) - fi) > self.fps * 1.5:
+            return None
+        # Nearest phase samples may sit on the opposite side of a gap or
+        # turnover. Never display them as the current phase when the exact
+        # frame lacks matching possession evidence.
+        pos = int(self.own.loc[fi, "possession_team"]) if fi in self.own.index else -1
+        if pos < 0 or pd.isna(row["in_possession"]) or bool(row["in_possession"]) != (pos == team):
+            row = row.copy()
+            row["in_possession"], row["phase"] = pd.NA, UNKNOWN_PHASE
+        return row
 
     def team_points(self, fi: int, team: int) -> np.ndarray:
         rows = self.by_frame.get(fi)
@@ -92,7 +102,8 @@ class Playbook(Showcase):
         put(img, label or "--", (16, 96), 1.5, TEXT, 2)
         ph = self.phase_at(fi, team)
         if ph is not None:
-            tag = "IN POSSESSION" if ph["in_possession"] else "OUT OF POSSESSION"
+            tag = ("POSSESSION UNKNOWN" if pd.isna(ph["in_possession"])
+                   else "IN POSSESSION" if ph["in_possession"] else "OUT OF POSSESSION")
             put(img, tag, (220, 62), 0.45, MUTED)
             chip(img, ph["phase"], 220, 96, PHASE_BGR.get(ph["phase"], LINE))
 
