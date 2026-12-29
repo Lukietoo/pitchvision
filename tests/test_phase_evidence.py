@@ -50,3 +50,33 @@ def test_playbook_nearest_sample_cannot_label_unknown_frame():
     assert pb.phase_at(0, 0).phase == "build-up"
     assert pb.phase_at(1, 0).phase == "unknown"
     assert pb.phase_at(2, 0).phase == "unknown"
+
+
+def at_depths(depths, owners, fps=5):
+    rows = [dict(frame=frame, team=0, role="player", x=x, y=player)
+            for frame, x in depths.items() for player in range(6)]
+    own = pd.DataFrame({"frame": list(range(len(owners))), "possession_team": owners})
+    return phases.detect(pd.DataFrame(rows), own, {0: 1}, fps)
+
+
+def test_shape_smoothing_stays_inside_a_possession():
+    # A brief defensive spell near our goal is surrounded by attacks.
+    labels = at_depths({0: 80, 1: 80, 2: 15, 3: 80, 4: 80}, [0, 0, 1, 0, 0])
+    assert labels.loc[2, "phase"] == "low block"
+    assert labels.loc[2, "centroid_depth_m"] == labels.loc[2, "line_height_m"] == 15
+
+
+def test_shape_smoothing_stops_at_missing_samples():
+    labels = at_depths({0: 20, 1: 20, 4: 80}, [0] * 5)
+    assert labels.phase.tolist() == ["build-up", "build-up", "final third"]
+
+
+def test_a_possession_gap_between_sampled_frames_breaks_smoothing():
+    # At 25 fps phase detection samples only every fifth frame.
+    labels = at_depths({0: 20, 5: 20, 10: 80}, [0] * 7 + [-1] + [0] * 3, fps=25)
+    assert labels.phase.tolist() == ["build-up", "build-up", "final third"]
+
+
+def test_smoothing_still_suppresses_noise_inside_one_possession():
+    labels = at_depths({0: 20, 1: 80, 2: 20}, [0] * 3)
+    assert labels.phase.tolist() == ["build-up"] * 3
