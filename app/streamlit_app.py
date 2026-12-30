@@ -128,10 +128,12 @@ with tab_players:
     p = d["players"].copy()
     p["team"] = p["team"].map({0: names[0], 1: names[1]}).fillna("?")
     st.dataframe(p.round(1), hide_index=True, width="stretch")
-    pick = st.selectbox("Heatmap for", ["Team: " + names[0], "Team: " + names[1]] +
+    team_options = {(f"Team {i}: {name}" if names[0] == names[1] else f"Team: {name}"): i
+                    for i, name in enumerate(names)}
+    pick = st.selectbox("Heatmap for", list(team_options) +
                         [f"#{t}" for t in d["players"]["track_id"]])
-    if pick.startswith("Team"):
-        h = stats.heatmap(d["tracks"], team=0 if pick.endswith(names[0]) else 1)
+    if pick in team_options:
+        h = stats.heatmap(d["tracks"], team=team_options[pick])
     else:
         h = stats.heatmap(d["tracks"], track_id=int(pick[1:]))
     fig = pitch_fig()
