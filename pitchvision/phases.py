@@ -49,7 +49,9 @@ def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps:
     # Depth = metres from the team's own goal line.
     dirs = p["team"].map(lambda t: directions.get(int(t), 1))
     p["depth"] = np.where(dirs > 0, p["x"], C.PITCH_LENGTH - p["x"])
-    poss = own.set_index("frame")["possession_team"]
+    poss = own.set_index("frame")["possession_team"].sort_index()
+    # A turnover or a missing frame can fall between two sampled frames.
+    runs = ((poss.diff() != 0) | (poss.index.to_series().diff() != 1)).cumsum()
 
     rows = []
     for (frame, team), g in p.groupby(["frame", "team"]):
@@ -78,17 +80,16 @@ def detect(df: pd.DataFrame, own: pd.DataFrame, directions: dict[int, int], fps:
     parts = []
     for team, g in out.groupby("team"):
         g = g.sort_values("frame").copy()
-        for col in ("centroid_depth_m", "line_height_m", "length_m", "width_m", "compactness_m"):
-            g[col] = g[col].rolling(win, center=True, min_periods=1).median()
+        # Apply the same boundaries to geometry and labels. Otherwise a brief
+        # low block can be classified using the height of the preceding attack.
+        group = ((g["frame"].map(runs).diff() != 0) | (g["frame"].diff() != step)).cumsum()
+        metrics = ["centroid_depth_m", "line_height_m", "length_m", "width_m", "compactness_m"]
+        g[metrics] = (g.groupby(group)[metrics].rolling(win, center=True, min_periods=1)
+                      .median().droplevel(0))
         state = g["in_possession"].astype("boolean").where(g["possession_known"])
         g["in_possession"] = state
         g["phase"] = [classify(ip, c) if pd.notna(ip) else UNKNOWN_PHASE
                       for ip, c in zip(state, g["centroid_depth_m"])]
-        # Stabilize labels only inside a continuous, known possession state.
-        # A smoothing window cannot reach across unknown footage or a turnover.
-        group = ((state.fillna(False) != state.fillna(False).shift())
-                 | (state.isna() != state.isna().shift())
-                 | (g["frame"].diff() != step)).cumsum()
         for _, segment in g[state.notna()].groupby(group):
             codes = segment["phase"].map(PHASE_ORDER.index)
             g.loc[segment.index, "phase"] = (codes.rolling(win, center=True, min_periods=1)
