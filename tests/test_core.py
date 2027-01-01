@@ -190,3 +190,18 @@ def test_analyze_rejects_tracks_from_another_pitch_size(tmp_path):
     (run / "meta.json").write_text(json.dumps(meta))
     with pytest.raises(RuntimeError, match="pitchvision map"):
         analyze.analyze(run)
+
+
+def test_analyze_a_run_made_without_a_video(tmp_path, capsys):
+    run = synthetic.generate(tmp_path / "run", seconds=2, video=False)
+    assert json.loads((run / "meta.json").read_text())["video"] is None
+    summary = analyze.analyze(run, window_s=1)
+    assert set(summary["possession_pct"]) == {"0", "1"}
+    assert "Source video not found" in capsys.readouterr().err
+
+
+def test_map_without_a_video_says_what_is_missing(tmp_path):
+    from pitchvision.camera import remap
+    run = synthetic.generate(tmp_path / "run", seconds=1, video=False)
+    with pytest.raises(FileNotFoundError, match="--video"):
+        remap(run)
