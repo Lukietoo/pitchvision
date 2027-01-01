@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -16,7 +17,8 @@ sys.path.insert(0, str(ROOT))
 from pitchvision import config as C  # noqa: E402
 from pitchvision import pitch_control, stats  # noqa: E402
 
-RUNS = ROOT / "runs"
+# Run folders to list; PITCHVISION_RUNS points it somewhere other than <repo>/runs.
+RUNS = Path(os.environ.get("PITCHVISION_RUNS", ROOT / "runs"))
 st.set_page_config(page_title="PitchVision", layout="wide")
 
 
@@ -37,8 +39,8 @@ def pitch_fig(height=420):
     fig = go.Figure()
     fig.update_layout(shapes=pitch_shapes(), plot_bgcolor="#2e5c34", paper_bgcolor="rgba(0,0,0,0)",
                       height=height, margin=dict(l=0, r=0, t=10, b=0), showlegend=False,
-                      xaxis=dict(range=[-2, 122], visible=False),
-                      yaxis=dict(range=[72, -2], visible=False, scaleanchor="x"))
+                      xaxis=dict(range=[-2, C.PITCH_LENGTH + 2], visible=False),
+                      yaxis=dict(range=[C.PITCH_WIDTH + 2, -2], visible=False, scaleanchor="x"))
     return fig
 
 
@@ -137,7 +139,8 @@ with tab_players:
     else:
         h = stats.heatmap(d["tracks"], track_id=int(pick[1:]))
     fig = pitch_fig()
-    fig.add_trace(go.Heatmap(x=np.linspace(2.5, 117.5, h.shape[0]), y=np.linspace(2.5, 67.5, h.shape[1]),
+    hx, hy = pitch_control.grid(*h.shape)  # centres of the heatmap's bins
+    fig.add_trace(go.Heatmap(x=hx[:, 0], y=hy[0],
                              z=h.T, colorscale="Hot", opacity=0.7, showscale=False))
     st.plotly_chart(fig, width="stretch")
     sh = d["shape"]
