@@ -7,3 +7,6 @@ data/
 runs/
 !runs/.gitkeep
 *.mp4
+build/
+dist/
+*.egg-info/
