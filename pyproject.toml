@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pitchvision"
+dynamic = ["version"]
+description = "Track players in a soccer broadcast clip and draw the tactics on the pitch"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+# Everything `synthetic`, `map`, `analyze`, `render` and `scout` need. All CPU.
+dependencies = [
+    "numpy>=1.26",
+    "pandas>=2.1",
+    "scipy>=1.11",
+    "scikit-learn>=1.4",
+    "pyarrow>=14",
+    "opencv-python-headless>=4.9",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+# Streamlit dashboard (app/streamlit_app.py).
+app = ["streamlit>=1.40", "plotly>=5.20"]
+# Detection and tracking for `extract` and `all`. Pulls torch; a GPU is recommended.
+extract = [
+    "ultralytics>=8.3",
+    "supervision==0.26.1",  # 0.27+ removed sv.ByteTrack
+    "gdown>=5.2",
+    "sports @ git+https://github.com/roboflow/sports.git",
+]
+test = ["pytest>=8"]
+all = ["pitchvision[app,extract,test]"]
+
+[project.scripts]
+pitchvision = "pitchvision.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/Lukietoo/pitchvision"
+
+[tool.setuptools.packages.find]
+include = ["pitchvision*"]
+
+[tool.setuptools.dynamic]
+version = { attr = "pitchvision.__version__" }
+
+[tool.setuptools.package-data]
+pitchvision = ["assets/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,41 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      # CPU only: the base and app installs have no torch or ultralytics, and no model
+      # weights are downloaded. The tests only use sports' pitch geometry, so
+      # it goes in without its torch/transformers dependencies.
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install ".[app,test]"
+          pip install --no-deps "sports @ git+https://github.com/roboflow/sports.git"
+      - name: Check the command is installed
+        run: pitchvision --version
+      - name: Test
+        run: pytest -q -rs

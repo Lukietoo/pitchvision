@@ -1,4 +1,4 @@
-"""CLI: python -m pitchvision <command> ...
+"""CLI: pitchvision <command> ...  (or python -m pitchvision <command> ...)
 
   extract  VIDEO --out RUN [--device cuda] [--max-frames N]   (GPU)
   map      RUN [--video VIDEO]                          refit the pitch mapping of a run (CPU)
@@ -18,7 +18,11 @@ from pathlib import Path
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="pitchvision")
+    from . import __version__
+
+    ap = argparse.ArgumentParser(prog="pitchvision", description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     e = sub.add_parser("extract")
