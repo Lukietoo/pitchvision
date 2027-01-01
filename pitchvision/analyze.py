@@ -26,7 +26,8 @@ def analyze(run_dir: str | Path, window_s: float = 10.0, min_players: int = 8) -
                            f"so their positions would be wrong. Run `python -m pitchvision map {run_dir}` first.")
 
     raw = pd.read_parquet(run / "tracks_raw.parquet")
-    places = (Path(meta.get("video", "")), run / "video.mp4", run / meta.get("source", ""))
+    # meta.json has "video": null when a run was made without one.
+    places = (Path(meta.get("video") or ""), run / "video.mp4", run / (meta.get("source") or ""))
     video = next((p for p in places if p.is_file()), None)
     if video and set(C.BOX_COLUMNS) <= set(raw.columns):
         raw = teams.correct(raw, teams.shirt_colors(video, raw), fps)

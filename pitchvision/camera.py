@@ -491,9 +491,11 @@ def remap(run_dir: str | Path, video: str | Path | None = None, max_miss: float 
     """Refit the camera of an extracted run and rewrite its pitch positions."""
     run = Path(run_dir)
     meta = json.loads((run / "meta.json").read_text())
-    video = Path(video or meta["video"])
-    if not video.is_file():
-        raise FileNotFoundError(f"{video} is needed to see the pitch lines. Pass its new place with --video.")
+    video = video or meta.get("video")
+    if not video or not Path(video).is_file():
+        raise FileNotFoundError(f"{video or 'The source video'} is needed to see the pitch lines. "
+                                "Pass its place with --video.")
+    video = Path(video)
     raw = pd.read_parquet(run / "tracks_raw.parquet")
     guesses = {}
     if (run / "homography.npz").exists():
